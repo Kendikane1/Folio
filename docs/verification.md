@@ -1,5 +1,22 @@
 # Verification record
 
+## Build 5 · Archive and storage · 12 December 2026
+
+[Source and tests](https://github.com/Kendikane1/Folio/commit/9a4b067e252b8cdba9e9c58d2015cbe344f102c9) add a temporary archive for papers and articles and a way to remove downloaded illustrations from individual articles. Run the [standard commands](#reproduce-the-checks) from that revision.
+
+| Check | Observation |
+| --- | --- |
+| [Offline fixtures](results/archive-offline.txt) | 99 of 99 checks passed on macOS. |
+| [Live inputs](results/archive-live.txt) | 115 of 115 checks passed on macOS. The runs share checks. |
+| Release build | A clean source archive built for iOS with both extensions embedded. |
+| Upgrade | Verified signatures and device provisioning. An iPhone 15 Pro reported build 4 before the in-place upgrade and build 5 afterwards. |
+
+The [test suite](../Tests/Checks.swift) passes explicit dates to the archive operations. It checks that an item still exists one second before the deadline, that restoration cancels deletion and that a separate PDF expires exactly at 336 hours. It also opens a library with an overdue article and checks the saved file is gone. The tests check the original PDF and an unrelated library item survive cleanup, and that archiving the last active item clears the shared widget snapshot.
+
+The storage fixture compares the reported savings with the change in the article file’s byte count. It checks the saved text, links and caption, restores the marked passage and reading position on reimport, and verifies that a subsequent figure download restores the image. These are logical file sizes. Filesystem allocation and device storage readings can differ.
+
+These checks simulate elapsed time. They do not measure a two-week wait, widget refresh timing or touch interactions on the device. For a manual check, archive a disposable read, confirm it disappears from search, restore it from **… → Archive**, then remove an article’s figures under **… → Storage** and reopen the article offline.
+
 ## Build 4 · Figures in reading mode · 12 December 2026
 
 [Source and checks](https://github.com/Kendikane1/Folio/commit/6b1b40b66f10e7f8e342a52eece58fee8456aebb) cover inline figures, a gallery and an enlarged view. The [commands below](#reproduce-the-checks) exercise the import and extraction code on macOS and build the iOS targets.

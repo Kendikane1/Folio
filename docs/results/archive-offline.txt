@@ -1,0 +1,102 @@
+PASS  Share menu matching [["public.url"]]
+PASS  Share menu matching [["public.url"], ["public.plain-text"]]
+PASS  Share menu matching [["com.adobe.pdf", "public.file-url"]]
+PASS  Share menu matching [["public.file-url"]]
+PASS  Share menu matching [["public.jpeg", "public.file-url"]]
+PASS  Share menu matching [["com.adobe.pdf"], ["com.adobe.pdf"]]
+PASS  1706.03762
+PASS  arXiv: 1706.03762
+PASS  https://arxiv.org/abs/1706.03762?ref=share
+PASS  https://arxiv.org/pdf/1706.03762.pdf#page=2
+PASS  arxiv.org/html/1706.03762
+PASS  Legacy identifiers
+PASS  Direct links preserve query
+PASS  Reject foo
+PASS  Reject file:///tmp/abc
+PASS  Reject http://example.com/x
+PASS  Reject https://arxiv.org/abs/invalid
+PASS  Reject https://[redacted]@example.com/
+PASS  Local import · 6 pages
+PASS  Deduplicate
+PASS  Widget queue
+PDFKit destination Position(index: 3, x: Optional(-0.025641025641025994), y: Optional(791.9679487175022), zoom: 1.0, textFraction: nil)
+PASS  Real PDFKit navigation
+PASS  Track zoom and within-page movement
+PASS  Text mode · 12 blocks
+PASS  Keep title and abstract without byline
+PASS  Hide running header and page number
+PASS  Hide numbered, continued and symbol footnotes
+PASS  Keep numbered heading and lower-page body
+PASS  Preserve sparse pages
+PASS  Locate a vector figure and distinguish a prose reference
+PASS  Keep surrounding prose and avoid duplicate captions
+PASS  Render the expected red artwork from the saved PDF
+PASS  Focused PDF keeps body and heading
+PASS  PDFKit highlight
+PASS  Disk round trip
+PASS  Cold widget resume from the saved PDF position
+PASS  Ignore unknown app links
+PASS  Return to an already open reader
+Restored PDF destination Position(index: 3, x: Optional(89.1135531135529), y: Optional(632.8800366300152), zoom: 1.75, textFraction: nil) 4 ["4", "5"]
+PASS  Reopen at page four
+PASS  Restore within-page position and zoom
+PASS  Reload highlight
+PASS  Erase highlight
+PASS  PDF bytes unchanged
+PASS  Share extension PDF provider
+PASS  Share inbox
+PASS  Receive shared PDF
+PASS  Share extension URL provider
+PASS  Canonical arXiv share
+PASS  Discard only pending imports
+PASS  Failed shares kept for retry
+PASS  Reject disguised HTML
+PASS  Reject oversized files
+PASS  Restore text and offset
+PASS  Widget resumes saved text mode and offset
+PASS  Re-import repairs missing offline file and keeps progress and highlights
+PASS  Link import enriches an existing local PDF
+PASS  Invalid page ignored
+PASS  Heading detection
+PASS  Queue preserves active paper
+PASS  Widget advances to next paper
+PASS  A stale widget cannot reopen a finished paper
+PASS  Return to library after last active paper disappears
+PASS  Clear finished widget
+PASS  Remove only private copy
+PASS  Open the original PDF-only schema
+PASS  Parse article title and author
+PASS  Exclude navigation, scripts, sidebars, SVG and newsletter
+PASS  Preserve article structure offline
+PASS  Resolve relative links and ignore unsafe schemes
+PASS  Render clickable source reference
+PASS  Reject empty and sign-in stubs
+PASS  Rebuild static SVG without script, handlers or external images
+PASS  Match a new illustration to the existing caption in a legacy article
+PASS  Decline a refresh that would change saved text
+PASS  Reopen the offline SVG snapshot and check its aspect ratio and red pixels
+PASS  Limit automatic picture requests to the article HTTPS origin
+PASS  Persist mixed collections across relaunch
+PASS  Separate articles from papers
+PASS  Article widget shows percentage
+PASS  Resume article with highlights from widget
+PASS  Ignore URL fragments when deduplicating
+PASS  Archive hides the reader, article, highlights and empty collections from the shelf
+PASS  Archiving the current article advances the widget
+PASS  Archive survives relaunch without resuming the hidden item
+PASS  Clear the widget when every item is archived
+PASS  Keep the saved file one second before the 14-day cutoff
+PASS  Restore the exact reading state, collections and highlights and cancel expiry
+PASS  Measure actual saved files largest first, including the archive, with no removable PDF images
+PASS  Removing figures frees the displayed byte estimate
+PASS  Keep article text, captions and source links when clearing figures
+PASS  Recalculate storage after clearing image data
+PASS  Reimport restores the archived item with its position and highlights without duplication
+PASS  Download figures again into the cleared copy
+PASS  At 14 days remove only the archived PDF and preserve its external original
+PASS  Remove an overdue article and its offline figures on launch
+PASS  Remove membership without deleting content
+PASS  Remove only the article snapshot
+PASS  Widget returns to PDF after article removal
+PASS  Protect unreadable index
+99 checks passed
