@@ -1,0 +1,250 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+#if !CHECKS
+@main
+struct FolioApp: App {
+    #if DEBUG && targetEnvironment(simulator) && os(iOS)
+    @StateObject private var library = Library.simulatorLibrary() ?? Library()
+    #else
+    @StateObject private var library = Library()
+    #endif
+    var body: some Scene {
+        WindowGroup { Root().environmentObject(library) }
+    }
+}
+#endif
+
+struct Root: View {
+    @EnvironmentObject var library: Library
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    @State private var adding = false
+    @State private var choosing = false
+    @State private var afterDismiss = false
+    @State private var details: Paper?
+    @State private var start = true
+    @State private var incoming: URL?
+    var body: some View {
+        ZStack {
+            Color.surface(scheme == .dark).ignoresSafeArea()
+            if let paper = library.reader {
+                Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
+            } else {
+                Bookshelf(adding: $adding, details: $details)
+            }
+            if library.busy {
+                Color.black.opacity(0.2).ignoresSafeArea()
+                VStack(spacing: 18) {
+                    ProgressView()
+                    Text("Saving to Folio…").font(.headline)
+                    Button("Cancel") { library.cancel() }
+                }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+            }
+        }.tint(.accent(scheme == .dark))
+        .sheet(isPresented: $adding, onDismiss: {
+            if afterDismiss { afterDismiss = false; choosing = true }
+        }) {
+            AddPaper(start: $start, choose: {
+                afterDismiss = true
+                adding = false
+            }) { link in
+                adding = false
+                library.add(.remote(link), start: start)
+            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
+        .sheet(item: $details) { paper in
+            PaperInfo(paper: paper).environmentObject(library).presentationDragIndicator(.visible)
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.pdf]) { result in
+            do { library.add(.local(try result.get()), start: start) } catch { library.error = error.localizedDescription }
+        }
+        .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+            Button("OK") { library.error = nil }
+        } message: { Text(library.error ?? "") }
+        .onOpenURL { url in
+            afterDismiss = false
+            adding = false
+            choosing = false
+            details = nil
+            if library.busy { incoming = url } else { handle(url) }
+        }
+        .onChange(of: library.busy) { _, busy in
+            if !busy, let incoming { self.incoming = nil; handle(incoming) }
+        }
+        .onChange(of: phase, initial: true) { _, new in
+            if new == .active { library.refreshInbox() }
+        }
+    }
+    private func handle(_ url: URL) {
+        if url.isFileURL { library.add(.local(url)) }
+        else { library.handleWidget(url) }
+    }
+}
+
+struct Bookshelf: View {
+    @EnvironmentObject var library: Library
+    @Environment(\.colorScheme) var scheme
+    @Binding var adding: Bool
+    @Binding var details: Paper?
+    @State private var tab = 0
+    @State private var search = ""
+    @State private var searching = false
+    @State private var discard = false
+    @FocusState private var focused: Bool
+    private var dark: Bool { scheme == .dark }
+    private var current: Paper? { library.shelf.current }
+    private var filtered: [Paper] {
+        library.shelf.papers.filter { paper in
+            if !search.isEmpty { return (paper.title + " " + paper.byline).localizedCaseInsensitiveContains(search) }
+            if tab == 1 { return paper.status == .finished }
+            if tab == 2 { return !paper.marks.isEmpty }
+            return paper.status != .finished && paper.id != current?.id
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 23) {
+                header
+                if library.pending > 0 {
+                    HStack {
+                        Button { library.receive() } label: {
+                            Label("Import shared papers (\(library.pending))", systemImage: "tray.and.arrow.down.fill")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        Button { discard = true } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Clear shared inbox")
+                            .confirmationDialog("Discard pending imports? Your library and original files will stay intact.", isPresented: $discard, titleVisibility: .visible) {
+                                Button("Clear inbox", role: .destructive) { library.discardInbox() }
+                            }
+                    }.padding(5).background(.quaternary, in: .rect(cornerRadius: 15))
+                }
+                if library.shelf.papers.isEmpty { welcome }
+                else {
+                    if searching {
+                        TextField("Title or author", text: $search).textFieldStyle(.plain).focused($focused)
+                            .padding(13).background(.quaternary, in: .rect(cornerRadius: 14))
+                    }
+                    if search.isEmpty, let current { hero(current) }
+                    if search.isEmpty {
+                        Picker("Collection", selection: $tab) {
+                            Text("Library").tag(0)
+                            Text("Finished").tag(1)
+                            Text("Highlights").tag(2)
+                        }.pickerStyle(.segmented).labelsHidden()
+                    }
+                    rows
+                }
+            }.frame(maxWidth: 600).padding(.horizontal, 21).padding(.top, 14).padding(.bottom, 42)
+                .frame(maxWidth: .infinity)
+        }.foregroundStyle(Color.ink(dark)).buttonStyle(.plain).scrollDismissesKeyboard(.interactively)
+    }
+    private var header: some View {
+        HStack(spacing: 13) {
+            Text("Folio").font(.system(size: 43, weight: .medium, design: .serif)).tracking(-1.7)
+            Spacer()
+            if !library.shelf.papers.isEmpty {
+                Button {
+                    searching.toggle()
+                    search = ""
+                    focused = searching
+                } label: {
+                    Image(systemName: searching ? "xmark" : "magnifyingglass").font(.title3).frame(width: 44, height: 44)
+                }.accessibilityLabel(searching ? "Close search" : "Search papers")
+            }
+            Button { adding = true } label: {
+                Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 45, height: 45)
+                    .foregroundStyle(Color.surface(dark)).background(Color.accent(dark), in: Circle())
+            }.accessibilityLabel("Add paper")
+        }
+    }
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 20) {
+                Image(systemName: "bookmark.fill").font(.title).foregroundStyle(Color.saffron)
+                Text("A few pages\nat a time.").font(.system(size: 37, weight: .medium, design: .serif))
+                    .foregroundStyle(Color.paper).fixedSize(horizontal: false, vertical: true)
+                Button { adding = true } label: {
+                    Label("Add your first paper", systemImage: "plus").font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 18).padding(.vertical, 14).foregroundStyle(Color.spruce).background(Color.paper, in: Capsule())
+                }.padding(.top, 18)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(25).background { CoverBackground() }.clipShape(.rect(cornerRadius: 26))
+            Label("Save a PDF or paste an arXiv link. Your papers stay on this device.", systemImage: "doc.badge.plus")
+            Label("Add Folio to your Home Screen or Lock Screen to resume with a tap.", systemImage: "square.grid.2x2")
+        }.font(.body).foregroundStyle(Color.ink(dark).opacity(0.78)).lineSpacing(3)
+    }
+    private func hero(_ paper: Paper) -> some View {
+        VStack(spacing: 0) {
+            Button { library.open(paper.id) } label: {
+                Cover(item: paper.bookmark).padding(22).background { CoverBackground() }.clipShape(.rect(cornerRadius: 24))
+            }.accessibilityHint("Open paper").accessibilityIdentifier("currentPaper")
+            HStack {
+                Label("Saved offline", systemImage: "checkmark.circle").font(.caption)
+                Spacer()
+                Button { details = paper } label: {
+                    Label("Details", systemImage: "ellipsis.circle").font(.subheadline).frame(minHeight: 44)
+                }
+            }.padding(.horizontal, 4).foregroundStyle(.secondary)
+        }.padding(.bottom, -16)
+    }
+    @ViewBuilder private var rows: some View {
+        if filtered.isEmpty {
+            Text(!search.isEmpty ? "No matching papers." : ["Your next paper will appear here.", "Mark a paper as finished in the reader.", "Select text in a PDF and tap the highlighter to save a passage."][tab])
+                .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 18).frame(maxWidth: .infinity)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                ForEach(filtered) { paper in
+                    if tab == 2 && search.isEmpty {
+                        Kicker(paper.title).lineLimit(2)
+                        ForEach(paper.marks) { mark in
+                            Button {
+                                library.update(paper.id) { $0.position = Position(index: mark.index); $0.textMode = false }
+                                library.open(paper.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(mark.text).font(.system(.body, design: .serif)).lineLimit(4)
+                                    Text("Page \(mark.index + 1)").font(.caption).foregroundStyle(.secondary)
+                                }.padding(.leading, 12).overlay(alignment: .leading) { Color.saffron.frame(width: 3) }
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            Button { library.open(paper.id) } label: {
+                                HStack(spacing: 14) {
+                                    MiniCover(paper: paper)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(paper.title).font(.system(.headline, design: .serif)).lineLimit(3)
+                                        Text(paper.byline).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(status(paper)).font(.caption.weight(.medium)).foregroundStyle(Color.accent(dark))
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }.contentShape(Rectangle())
+                            }
+                            Button { details = paper } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                                .accessibilityLabel("Details for " + paper.title)
+                        }
+                    }
+                    Divider()
+                }
+            }
+        }
+    }
+    private func status(_ p: Paper) -> String {
+        switch p.status {
+        case .reading: return "Page \(p.position.index + 1) of \(p.count)"
+        case .finished: return "Finished"
+        case .queue: return "Up next · \(p.count) pages"
+        }
+    }
+}
+
+struct MiniCover: View {
+    let paper: Paper
+    var body: some View {
+        let choices: [Color] = [.spruce, Color(red: 0.56, green: 0.27, blue: 0.19), Color(red: 0.21, green: 0.29, blue: 0.43)]
+        ZStack(alignment: .topLeading) {
+            choices[Int(paper.hash.utf8.first ?? 0) % choices.count]
+            Leaves().offset(x: 8, y: 18)
+            Text(String(paper.title.prefix(1))).font(.system(size: 26, design: .serif)).foregroundStyle(Color.paper).padding(8)
+        }.frame(width: 56, height: 76).clipShape(.rect(cornerRadius: 6)).accessibilityHidden(true)
+    }
+}

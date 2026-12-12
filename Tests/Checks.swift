@@ -1,0 +1,222 @@
+import SwiftUI
+import PDFKit
+import Foundation
+import UniformTypeIdentifiers
+
+@main
+struct Checks {
+    @MainActor
+    static func main() async {
+        do { try await run() }
+        catch { print("FAIL", error); exit(1) }
+    }
+    @MainActor
+    static func run() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let local = root.appendingPathComponent("app")
+        let group = root.appendingPathComponent("group")
+        try FileManager.default.createDirectory(at: group, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var checks = 0
+        func expect(_ state: Bool, _ name: String) throws {
+            if !state { throw NSError(domain: name, code: 1) }
+            print("PASS  " + name)
+            checks += 1
+        }
+        let url = root.appendingPathComponent("fixture.pdf")
+        if CommandLine.arguments.contains("--network") {
+            try await Intake.fetch(PaperLink("1706.03762").pdf, pdf: true).write(to: url)
+        } else {
+            try fixture(at: url)
+        }
+        func send(_ provider: NSItemProvider) async -> Error? {
+            await withCheckedContinuation { continuation in
+                Receiver.accept([provider], root: group) { continuation.resume(returning: $0) }
+            }
+        }
+        let shareInfo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Share/Info.plist")
+        let shareSettings = try PropertyListSerialization.propertyList(from: Data(contentsOf: shareInfo), format: nil) as? NSDictionary
+        guard let rule = shareSettings?.value(forKeyPath: "NSExtension.NSExtensionAttributes.NSExtensionActivationRule") as? String else {
+            throw ImportIssue.group
+        }
+        let predicate = NSPredicate(format: rule)
+        let shareInputs: [([[String]], Bool)] = [
+            ([["public.url"]], true),
+            ([["public.url"], ["public.plain-text"]], true),
+            ([["com.adobe.pdf", "public.file-url"]], true),
+            ([["public.file-url"]], false),
+            ([["public.jpeg", "public.file-url"]], false),
+            ([["com.adobe.pdf"], ["com.adobe.pdf"]], false)
+        ]
+        for (types, accepted) in shareInputs {
+            let attachments = types.map { ["registeredTypeIdentifiers": $0] }
+            let input = ["extensionItems": [["attachments": attachments]]]
+            try expect(predicate.evaluate(with: input) == accepted, "Share menu matching \(types)")
+        }
+        let valid = ["1706.03762", "arXiv: 1706.03762", "https://arxiv.org/abs/1706.03762?ref=share", "https://arxiv.org/pdf/1706.03762.pdf#page=2","arxiv.org/html/1706.03762"]
+        for raw in valid { try expect(try PaperLink(raw).pdf.absoluteString == "https://arxiv.org/pdf/1706.03762", raw) }
+        try expect(try PaperLink("https://arxiv.org/abs/hep-th/9901001v2").arxiv == "hep-th/9901001v2", "Legacy identifiers")
+        try expect(try PaperLink("https://example.net/get?id=5").pdf.query == "id=5", "Direct links preserve query")
+        for raw in ["foo", "file:///tmp/abc", "http://example.com/x", "https://arxiv.org/abs/invalid", "https://user:pw@example.com/"] {
+            try expect((try? PaperLink(raw)) == nil, "Reject " + raw)
+        }
+        let library = Library(folder: local, group: group)
+        let prepared = try await Intake.local(url).prepare()
+        let paper = try library.store(prepared)
+        try expect(paper.count > 5, "Local import · \(paper.count) pages")
+        try expect(try library.store(prepared).id == paper.id && library.shelf.papers.count == 1, "Deduplicate")
+        try expect(Bridge.snapshot(at: group)?.queued == true, "Widget queue")
+        library.open(paper.id)
+        let view = ReadingSession(paper: paper, url: library.pdf(paper.id))
+        guard let pdf = view.document, let page = pdf.page(at: 0) else { throw ImportIssue.invalidPDF }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 390, height: 740), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view.view
+        window.contentView?.layoutSubtreeIfNeeded()
+        view.restore()
+        try await Task.sleep(nanoseconds: 280_000_000)
+        view.go(3)
+        try await Task.sleep(nanoseconds: 220_000_000)
+        view.sample()
+        print("PDFKit destination", view.position)
+        try expect(view.position.index == 3 && view.position.y != nil, "Real PDFKit navigation")
+        view.view.scaleFactor = view.view.scaleFactorForSizeToFit * 1.75
+        let destination = PDFDestination(page: pdf.page(at: 3)!, at: CGPoint(x: 89, y: 633))
+        view.view.go(to: destination)
+        try await Task.sleep(nanoseconds: 160_000_000)
+        view.sample()
+        try expect(view.position.zoom > 1.5 && abs((view.position.y ?? 0) - 633) < 3, "Track zoom and within-page movement")
+        let lines = Flow.blocks(page.string ?? "")
+        try expect(lines.count > 4, "Text mode · \(lines.count) blocks")
+        print("Sample:", lines.prefix(2).joined(separator: " ").prefix(140))
+        guard let selection = page.selection(for: NSRange(location: 0, length: 14)) else { throw ImportIssue.invalidPDF }
+        let prior = page.annotations.count
+        view.view.currentSelection = selection
+        view.highlight()
+        try expect(view.marks.count == 1 && page.annotations.count > prior, "PDFKit highlight")
+        library.commit {
+            $0.save(paper.id, view.position, text: false)
+            $0.papers[0].marks = view.marks
+        }
+        let again = Library(folder: local, group: group)
+        try expect(again.shelf == library.shelf && again.shelf.current?.position.index == 3, "Disk round trip")
+        guard let item = Bridge.snapshot(at: group) else { throw ImportIssue.group }
+        again.handleWidget(Bridge.resumeURL)
+        try expect(item.page == 4 && again.reader?.id == paper.id && again.reader?.position == view.position && !item.queued, "Cold widget resume from the saved PDF position")
+        let firstRequest = again.resumeRequest
+        again.handleWidget(URL(string: "folio-reader://unrelated")!)
+        try expect(again.resumeRequest == firstRequest, "Ignore unknown app links")
+        again.handleWidget(Bridge.resumeURL)
+        try expect(again.resumeRequest == firstRequest + 1 && again.reader?.id == paper.id, "Return to an already open reader")
+        let new = ReadingSession(paper: again.shelf.papers[0], url: again.pdf(paper.id))
+        window.contentView = new.view
+        window.contentView?.layoutSubtreeIfNeeded()
+        new.restore()
+        try await Task.sleep(nanoseconds: 280_000_000)
+        new.sample()
+        print("Restored PDF destination", new.position, new.view.currentPage?.label ?? "none")
+        try expect(new.position.index == 3 && new.view.currentPage == new.document?.page(at: 3), "Reopen at page four")
+        try expect(abs((view.position.y ?? -100) - (new.position.y ?? 0)) < 3 &&
+                   abs((view.position.x ?? -100) - (new.position.x ?? 0)) < 3 &&
+                   abs(view.position.zoom - new.position.zoom) < 0.02, "Restore within-page position and zoom")
+        try expect((new.document?.page(at: 0)?.annotations.count ?? 0) > prior, "Reload highlight")
+        new.erase(new.marks[0])
+        try expect(new.document?.page(at: 0)?.annotations.count == prior && new.marks.isEmpty, "Erase highlight")
+        try expect(try Data(contentsOf: library.pdf(paper.id)) == prepared.1, "PDF bytes unchanged")
+        let file = NSItemProvider()
+        file.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all) { completion in
+            completion(url, false, nil)
+            return nil
+        }
+        let shareError = await send(file)
+        try expect(shareError == nil, "Share extension PDF provider")
+
+        again.refreshInbox()
+        try expect(again.pending == 1, "Share inbox")
+        again.receive()
+        while again.busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        try expect(again.pending == 0 && again.shelf.papers.count == 1, "Receive shared PDF")
+        let remoteURL = URL(string: "https://arxiv.org/abs/1706.03762")!
+        let linkProvider = NSItemProvider(item: remoteURL as NSURL, typeIdentifier: UTType.url.identifier)
+        let linkError = await send(linkProvider)
+        if let linkError { print("Provider error", linkError) }
+        again.refreshInbox()
+        try expect(linkError == nil && again.pending == 1, "Share extension URL provider")
+        let staged = try FileManager.default.contentsOfDirectory(at: Bridge.inbox(group), includingPropertiesForKeys: nil)
+        try expect(try String(contentsOf: staged[0], encoding: .utf8) == "https://arxiv.org/pdf/1706.03762", "Canonical arXiv share")
+        again.discardInbox()
+        try expect(again.pending == 0 && again.shelf.papers.count == 1, "Discard only pending imports")
+        try Transfer.stage(Data("bad link".utf8), file: false, in: group)
+        again.receive()
+        while again.busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        try expect(again.pending == 1 && again.error != nil, "Failed shares kept for retry")
+        again.discardInbox()
+        let bad = root.appendingPathComponent("invalid.pdf")
+        try Data("<html>login</html>".utf8).write(to: bad)
+        try expect((try? Transfer.read(bad)) == nil, "Reject disguised HTML")
+        let handle = try FileHandle(forWritingTo: bad)
+        try handle.truncate(atOffset: UInt64(Transfer.maxBytes + 1))
+        try handle.close()
+        try expect((try? Transfer.read(bad)) == nil, "Reject oversized files")
+        let offset = Position(index: 2, textFraction: 0.444314)
+        again.commit { $0.save(paper.id, offset, text: true) }
+        let restored = Library(folder: local, group: group)
+        try expect(restored.shelf.current?.position == offset && restored.shelf.current?.textMode == true, "Restore text and offset")
+        restored.handleWidget(Bridge.resumeURL)
+        try expect(restored.reader?.position == offset && restored.reader?.textMode == true, "Widget resumes saved text mode and offset")
+        try FileManager.default.removeItem(at: again.pdf(paper.id))
+        var enriched = prepared.0
+        enriched.arxiv = "1706.03762"
+        enriched.abstract = "Metadata test"
+        let repaired = try again.store((enriched, prepared.1))
+        try expect(try Data(contentsOf: again.pdf(paper.id)) == prepared.1 && repaired.id == paper.id && repaired.marks.count == 1 && repaired.position == offset, "Re-import repairs missing offline file and keeps progress and highlights")
+        try expect(repaired.abstract == enriched.abstract && again.shelf.papers.count == 1, "Link import enriches an existing local PDF")
+        again.commit { $0.save(paper.id, Position(index: 8888), text: false) }
+        try expect(again.shelf.current?.position == offset, "Invalid page ignored")
+        try expect(Flow.isHeading("2.1 Related Work") && !Flow.isHeading("2022 Results."), "Heading detection")
+        var next = paper
+        next.id = UUID()
+        next.hash = "other"
+        next.status = .queue
+        again.commit { $0.papers.append(next) }
+        try expect(Bridge.snapshot(at: group)?.id == paper.id, "Queue preserves active paper")
+        again.update(paper.id) { $0.status = .finished }
+        try expect(Bridge.snapshot(at: group)?.id == next.id, "Widget advances to next paper")
+        again.handleWidget(Bridge.resumeURL)
+        try expect(again.reader?.id == next.id && again.paper(paper.id)?.status == .finished, "A stale widget cannot reopen a finished paper")
+        again.commit { $0.papers.removeAll { $0.id == next.id } }
+        again.handleWidget(Bridge.resumeURL)
+        try expect(again.reader == nil && again.shelf.current == nil, "Return to library after last active paper disappears")
+        try expect(Bridge.snapshot(at: group) == nil, "Clear finished widget")
+        again.remove(paper.id)
+        try expect(again.shelf.papers.isEmpty && !FileManager.default.fileExists(atPath: again.pdf(paper.id).path) && FileManager.default.fileExists(atPath: url.path), "Remove only private copy")
+        let broken = Archive(folder: local)
+        try Data("invalid".utf8).write(to: broken.index)
+        let safe = Library(folder: local, group: group)
+        let recovered = try? safe.store(prepared)
+        try expect(recovered == nil && safe.error != nil, "Protect unreadable index")
+        if CommandLine.arguments.contains("--network") {
+            let remote = try await Intake.remote(PaperLink("1706.03762")).prepare()
+            print("Remote:", remote.0.title, remote.0.byline)
+            try expect(remote.0.title == "Attention Is All You Need" && remote.0.byline.contains("Vaswani") && remote.0.abstract != nil, "Live arXiv PDF + metadata")
+            try expect(remote.0.hash == paper.hash, "Remote matches offline")
+        }
+        print("\(checks) checks passed")
+    }
+
+    static func fixture(at url: URL) throws {
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let c = CGContext(url as CFURL, mediaBox: &box, nil) else { throw ImportIssue.invalidPDF }
+        for page in 1...6 {
+            c.beginPDFPage(nil)
+            for i in 1...12 {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: i % 2 == 1 ? "\(page).\(i) Example Section" : "A paragraph of sample text for a paper.", attributes: [.font: NSFont.systemFont(ofSize: 16)]))
+                c.textPosition = CGPoint(x: 60, y: 750 - 50 * i)
+                CTLineDraw(line, c)
+            }
+            c.endPDFPage()
+        }
+        c.closePDF()
+    }
+}

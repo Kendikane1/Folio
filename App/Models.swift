@@ -1,0 +1,62 @@
+import Foundation
+
+struct Position: Codable, Equatable {
+    var index = 0
+    var x: Double?
+    var y: Double?
+    var zoom: Double = 1
+    var textFraction: Double?
+}
+struct Mark: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var text: String
+    var index: Int
+    var rects: [CGRect]
+}
+struct Paper: Codable, Identifiable, Equatable {
+    enum Status: String, Codable { case queue, reading, finished }
+    var id = UUID()
+    var title: String
+    var byline: String
+    var abstract: String?
+    var arxiv: String?
+    var hash: String
+    var count: Int
+    var position = Position()
+    var status = Status.queue
+    var marks: [Mark] = []
+    var textMode = false
+    var bookmark: Bookmark {
+        Bookmark(id: id, title: title, byline: byline, page: min(position.index + 1, count), count: count, queued: status == .queue)
+    }
+}
+struct Shelf: Codable, Equatable {
+    var papers: [Paper] = []
+    var current: Paper? { papers.first { $0.status == .reading } ?? papers.first { $0.status == .queue } }
+    mutating func open(_ id: UUID) {
+        guard let i = papers.firstIndex(where: { $0.id == id }) else { return }
+        var paper = papers.remove(at: i)
+        paper.status = .reading
+        papers.insert(paper, at: 0)
+    }
+    mutating func save(_ id: UUID, _ position: Position, text: Bool) {
+        guard let i = papers.firstIndex(where: { $0.id == id }), papers[i].status == .reading,
+              (0..<papers[i].count).contains(position.index) else { return }
+        papers[i].position = position
+        papers[i].textMode = text
+    }
+}
+struct Archive {
+    let folder: URL
+    var index: URL { folder.appendingPathComponent("library.json") }
+    func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".pdf") }
+    func load() throws -> Shelf {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: index.path) { return Shelf() }
+        guard let state = try? JSONDecoder().decode(Shelf.self, from: Data(contentsOf: index)) else { throw ImportIssue.storage }
+        return state
+    }
+    func save(_ state: Shelf) throws {
+        try JSONEncoder().encode(state).write(to: index, options: .atomic)
+    }
+}

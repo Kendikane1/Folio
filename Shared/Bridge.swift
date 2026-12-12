@@ -1,0 +1,103 @@
+import Foundation
+
+struct Bookmark: Codable, Equatable {
+    var id: UUID
+    var title: String
+    var byline: String
+    var page: Int
+    var count: Int
+    var queued: Bool
+    var fraction: Double { Double(page) / Double(max(count, 1)) }
+    static let example = Bookmark(id: UUID(), title: "Attention Is All You Need", byline: "Vaswani et al. · 2017", page: 6, count: 15, queued: false)
+}
+
+enum Bridge {
+    static var group: URL? {
+        #if os(iOS)
+        guard let id = Bundle.main.object(forInfoDictionaryKey: "FolioGroup") as? String, !id.isEmpty else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+        #else
+        return nil
+        #endif
+    }
+    static func snapshot(at root: URL?) -> Bookmark? {
+        guard let url = root?.appendingPathComponent("current.json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Bookmark?.self, from: data)
+    }
+    static func publish(_ item: Bookmark?, at root: URL) throws {
+        try JSONEncoder().encode(item).write(to: root.appendingPathComponent("current.json"), options: .atomic)
+    }
+    static func inbox(_ root: URL) throws -> URL {
+        let dir = root.appendingPathComponent("Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+    // A cached widget can outlive its paper. Resolve the current paper at tap time.
+    static let resumeURL = URL(string: "folio-reader://resume")!
+    static let widgetKind = "FolioReading"
+}
+
+enum ImportIssue: LocalizedError {
+    case invalidLink, invalidPDF, locked, tooLarge, server(Int), group, storage
+    var errorDescription: String? {
+        switch self {
+        case .invalidLink: return "Use an arXiv link, an arXiv ID or a direct HTTPS link to a PDF."
+        case .invalidPDF: return "This isn’t a readable PDF. If the site requires a login, save the PDF to Files and import it from there."
+        case .locked: return "This PDF is password protected. Import an unlocked copy."
+        case .tooLarge: return "This file exceeds the 100 MB import limit."
+        case .server(let code): return "The site returned error \(code). Check the link or import a saved copy."
+        case .group: return "Shared storage is unavailable. Check the App Group configuration in Xcode."
+        case .storage: return "Folio couldn’t read the library. Existing files have been preserved."
+        }
+    }
+}
+
+struct PaperLink: Equatable {
+    let pdf: URL
+    let arxiv: String?
+    var abstractURL: URL? { arxiv.flatMap { URL(string: "https://arxiv.org/abs/\($0)") } }
+
+    init(_ raw: String) throws {
+        let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^(?:[0-9]{4}\.[0-9]{4,5}|[A-Za-z][A-Za-z.\-]*/[0-9]{7})(?:v[1-9][0-9]*)?$"#
+        var candidate = input.replacingOccurrences(of: #"(?i)^arxiv:\s*"#, with: "", options: .regularExpression)
+        if candidate.range(of: pattern, options: .regularExpression) == nil {
+            var source = input
+            if input.hasPrefix("arxiv.org/") { source = "https://" + source }
+            guard let url = URL(string: source), let host = url.host?.lowercased(), !host.isEmpty,
+                  url.user == nil, url.password == nil, ["https","http"].contains(url.scheme?.lowercased() ?? "") else { throw ImportIssue.invalidLink }
+            if ["arxiv.org","www.arxiv.org","export.arxiv.org"].contains(host) {
+                let path = url.pathComponents.dropFirst()
+                guard let first = path.first, ["pdf","abs","html"].contains(first) else { throw ImportIssue.invalidLink }
+                candidate = path.dropFirst().joined(separator: "/").replacingOccurrences(of: #"\.pdf$"#, with: "", options: .regularExpression)
+            } else {
+                guard url.scheme?.lowercased() == "https" else { throw ImportIssue.invalidLink }
+                self.pdf = url
+                self.arxiv = nil
+                return
+            }
+        }
+        guard candidate.range(of: pattern, options: .regularExpression) != nil,
+              let url = URL(string: "https://arxiv.org/pdf/\(candidate)") else { throw ImportIssue.invalidLink }
+        pdf = url
+        arxiv = candidate
+    }
+}
+
+enum Transfer {
+    static let maxBytes = 100_000_000
+    static func read(_ url: URL) throws -> Data {
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard info.isRegularFile == true else { throw ImportIssue.invalidPDF }
+        guard (info.fileSize ?? 0) <= maxBytes else { throw ImportIssue.tooLarge }
+        let data = try Data(contentsOf: url)
+        guard data.count <= maxBytes else { throw ImportIssue.tooLarge }
+        guard data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil else { throw ImportIssue.invalidPDF }
+        return data
+    }
+    static func stage(_ data: Data, file: Bool, in root: URL) throws {
+        let folder = try Bridge.inbox(root)
+        try data.write(to: folder.appendingPathComponent(UUID().uuidString + (file ? ".pdf" : ".link")), options: .atomic)
+    }
+}

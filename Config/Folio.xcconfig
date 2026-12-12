@@ -1,0 +1,5 @@
+// All three targets share a bundle ID prefix. Override it in Config/Local.xcconfig for device signing.
+FOLIO_ID = org.example.Folio
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"
+FOLIO_GROUP = group.$(FOLIO_ID)
