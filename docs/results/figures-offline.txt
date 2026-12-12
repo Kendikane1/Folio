@@ -19,7 +19,7 @@ PASS  Reject https://[redacted]@example.com/
 PASS  Local import · 6 pages
 PASS  Deduplicate
 PASS  Widget queue
-PDFKit destination Position(index: 3, x: Optional(-0.025641025641025994), y: Optional(791.9679487175022), zoom: 1.0, textFraction: nil)
+PDFKit destination Position(index: 3, x: Optional(-0.025641025641025994), y: Optional(791.9679487175017), zoom: 1.0, textFraction: nil)
 PASS  Real PDFKit navigation
 PASS  Track zoom and within-page movement
 PASS  Text mode · 12 blocks
@@ -37,7 +37,7 @@ PASS  Disk round trip
 PASS  Cold widget resume from the saved PDF position
 PASS  Ignore unknown app links
 PASS  Return to an already open reader
-Restored PDF destination Position(index: 3, x: Optional(89.1135531135529), y: Optional(632.8800366300152), zoom: 1.75, textFraction: nil) 4 ["4", "5"]
+Restored PDF destination Position(index: 3, x: Optional(89.11355311355294), y: Optional(632.8800366300115), zoom: 1.75, textFraction: nil) 4 ["4", "5"]
 PASS  Reopen at page four
 PASS  Restore within-page position and zoom
 PASS  Reload highlight

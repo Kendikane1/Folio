@@ -94,7 +94,7 @@ PASS  Stage blog URL with the share receiver
 PASS  Import Plato’s Key from the shared inbox
 PASS  Retain section headings and figure captions
 PASS  Retain references and estimate reading time
-PASS  Reopen four nonblank static chart panels from the article snapshot
+PASS  Reopen four distinct nonblank static chart panels from the article snapshot
 PASS  Match paired chart panels to their two original captions
 PASS  Link four dynamic diagrams to the corresponding source fragments
 PASS  Save and reload the article cover image

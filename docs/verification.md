@@ -2,7 +2,7 @@
 
 ## Build 4 · Figures in reading mode · 12 December 2026
 
-[Source and checks](https://github.com/Kendikane1/Folio/commit/9bc9b3da7d814e863dc0fde0bcf5f4cac4d489e9) cover inline figures, a gallery and an enlarged view. The [commands below](#reproduce-the-checks) exercise the import and extraction code on macOS and build the iOS targets.
+[Source and checks](https://github.com/Kendikane1/Folio/commit/6b1b40b66f10e7f8e342a52eece58fee8456aebb) cover inline figures, a gallery and an enlarged view. The [commands below](#reproduce-the-checks) exercise the import and extraction code on macOS and build the iOS targets.
 
 | Check | Observation |
 | --- | --- |
@@ -14,9 +14,15 @@
 ### What the figure checks cover
 
 - **PDF.** The [Attention Is All You Need](https://arxiv.org/abs/1706.03762) download had SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697` in the layout inspection. Folio found figures 1–5 on pages 3, 4, 13, 14 and 15, and three numbered equations on pages 4, 5 and 7. The live checks verify those page sequences, caption numbering, two wrapped endings and nonblank renders. At phone width in a macOS SwiftUI preview, a repeated panel label initially appeared below the page 14 caption. The revised filter removes repeated labels in the figure area. The preview and regression assertion were checked again.
-- **Article.** The [Plato’s Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) snapshot reopened with a cover image, four static SVG chart panels paired with two captions, and links to four interactive figures. The interactive diagrams depend on page scripts and have no static drawing in the source. The reader retains their descriptions and links to the respective page fragments.
+- **Article.** The [Plato’s Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) snapshot reopened with a cover image, four distinct static SVG chart panels paired with two captions, and links to four interactive figures. The interactive diagrams depend on page scripts and have no static drawing in the source. The reader retains their descriptions and links to the respective page fragments.
 - **Saved copies.** The fixture checks that an old article accepts illustrations without changing its saved position or highlight, and that a changed source text is rejected. An early SVG fixture failed its pixel check once and passed on rerun. The renderer now waits for the corresponding navigation to finish, checks for visible content and retries blank snapshots before falling back. Both recorded runs include the fixture.
 - **Scope.** Nonblank pixels alone cannot establish fidelity. Visual inspection covered the five PDF figures, three equations and four static chart panels. These examples do not measure detection accuracy on other layouts. Missing captions, unusual columns, scanned pages, external styling and script-generated art can require the original. The macOS checks do not exercise UIKit gestures.
+
+### Simulator observation
+
+A separate temporary iOS 26.5 simulator harness loaded the inspected PDF and the article HTML, with the remote cover omitted. It exercised the same reader, chart renderer and zoom canvas. The first run ended before chart rendering completed. The second saved three of four panels and missed the first one. After extending the cold start allowance and retrying missed captioned panels, one further run returned four distinct 1,680-pixel-wide snapshots. The first panel was visible in the full-screen viewer. This single successful run does not establish a failure rate.
+
+The simulator also returned the same eight PDF regions. The page 3 preview showed the architecture diagram above its caption. Programmatic changes took the zoom scale from 0.315 to 0.945, set a pan offset of (35, 55) points, then refitted the image at 0.178 on a landscape-sized canvas. The harness was separate from the published test suite. Use the manual steps below to check touch gestures, dismissal and navigation on hardware.
 
 ### Check on iPhone
 
