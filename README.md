@@ -10,11 +10,20 @@ Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. Reading requires n
 
 ## Read an article
 
-Tap **+**, paste an HTTPS article URL and choose **Save link**. Folio saves the readable text on your device for offline reading.
+Tap **+**, paste an HTTPS article URL and choose **Save link**. Folio saves readable text and supported illustrations on your device for offline reading.
 
 - Hold a paragraph to highlight it. Use the list button to jump to a heading or highlight.
-- Tap **AA** for text size and background. **Original with figures** opens the live page for images, animations and interactive charts.
+- Tap **AA** for text size, background, figures and captions. **Open original** takes you to the live page.
 - Article widgets track percentage read. The time estimate assumes 220 words per minute.
+
+## Read with figures
+
+In a paper, choose **Read as text**. Articles open in reading mode automatically.
+
+- Tap a diagram to enlarge it. Pinch or double-tap to zoom, then drag to pan. Rotate for more room. Tap **×** or swipe down when zoomed out to return to the passage.
+- Choose **… → Figures** for a thumbnail list. Tap a row to jump to its page or article passage. The viewer also links back to the PDF page or website.
+- **AA → Show figures** and **Show captions** work independently. Numbered display equations that Folio recognizes stay with the prose.
+- For articles saved before figure support, use **… → Download figures** once while online. Folio checks that the text still matches before adding artwork to the saved copy. An interactive diagram with no static image can open at the source.
 
 ## Organize your library
 
@@ -47,9 +56,9 @@ PDFs rarely label footnotes consistently. Focus can miss a note or hide a captio
 
 ### Reading limits
 
-The article reader works best with public HTML pages containing the article in the initial response. It keeps headings, paragraphs, lists, quotations, code, figure captions and supported HTTPS links. It does not execute page scripts or download image and video assets. Pages requiring JavaScript or a login, complex tables and mathematical notation may import incompletely. For those pages, use the original site or import a PDF. HTML input is limited to 8 MB. Reimporting the same final URL, ignoring its fragment, keeps the first saved snapshot and your position.
+The article reader works best with public HTML pages containing the article in the initial response. It keeps headings, paragraphs, lists, quotations, code, figure captions and supported HTTPS links. It fetches supported images from the same HTTPS origin and renders a subset of static SVG. The renderer rebuilds allowed shapes and text in an isolated, nonpersistent WebKit view with JavaScript disabled. It never loads the original HTML into that view. Images on separate CDN domains, external styles, animation and video playback require the original site. Each import considers up to 40 image candidates, with a 5 MB limit per download, 12 MB of encoded artwork and a time budget for starting requests. Pages requiring JavaScript or a login, complex tables and mathematical notation may import incompletely. For those pages, use the original site or import a PDF. HTML input is limited to 8 MB. Reimporting the same final URL, ignoring its fragment, keeps the first saved snapshot and your position.
 
-Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. There is no OCR.
+Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Folio looks for numbered captions below figures, trims nearby whitespace and renders the corresponding region directly from the original PDF. It can also render isolated numbered equations containing an equals sign. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. There is no OCR.
 
 ## Build and run
 
@@ -82,9 +91,9 @@ With a [Personal Team](https://developer.apple.com/help/account/basics/about-you
 
 ## Privacy
 
-Folio stores PDF copies, extracted article text, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
+Folio stores PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
-Importing an arXiv ID contacts arXiv for the paper and citation. Other links contact the hosting site and may redirect. Saved URLs can include sensitive query parameters. Check them before sharing. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
+Importing an arXiv ID contacts arXiv for the paper and citation. Other links contact the hosting site and may redirect. Saving an article or choosing **Download figures** may request images from that site. Reading the saved copy requires no image requests. Saved URLs can include sensitive query parameters. Check them before sharing. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
 
 ## Code map
 
@@ -92,6 +101,7 @@ Importing an arXiv ID contacts arXiv for the paper and citation. Other links con
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
 | Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |
+| Figures | [Article artwork](App/ArticleArt.swift), [PDF regions](App/PageArt.swift), [gallery and viewer](App/Figures.swift) |
 | Reading | [Reader controls](App/Reader.swift), [PDFKit session and text extraction](App/ReadingSession.swift) |
 | Resume and sharing | [Shared data and URLs](Shared/Bridge.swift), [widget](Widget/FolioWidget.swift), [share receiver](Share/Receiver.swift) |
 | Tests | [PDF and library checks](Tests/Checks.swift), [simulator flow](Tests/FolioUITests.swift), [results and limitations](docs/verification.md) |

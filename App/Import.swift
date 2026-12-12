@@ -4,9 +4,14 @@ import PDFKit
 
 private final class DownloadGuard: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let limit: Int
-    init(_ limit: Int) { self.limit = limit }
+    let origin: URL?
+    init(_ limit: Int, origin: URL?) { self.limit = limit; self.origin = origin }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        if let origin, let url = request.url, !ArticleArt.allowed(url, from: origin) {
+            completionHandler(nil)
+            return
+        }
         completionHandler(request.url?.scheme == "https" && request.url?.user == nil && request.url?.password == nil ? request : nil)
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
@@ -68,7 +73,7 @@ enum Intake {
                 guard ["text/html", "application/xhtml+xml"].contains(response.mimeType ?? "") else {
                     throw ImportIssue.invalidPDF
                 }
-                return try Article.extract(data, url: response.url ?? link.pdf)
+                return try await Article.prepare(data, url: response.url ?? link.pdf)
             }
             let info = await metadata
             try Task.checkCancellation()
@@ -84,13 +89,13 @@ enum Intake {
         if pdf && result.0.prefix(1024).range(of: Data("%PDF-".utf8)) == nil { throw ImportIssue.invalidPDF }
         return result.0
     }
-    private static func download(_ url: URL, pdf: Bool) async throws -> (Data, HTTPURLResponse) {
+    static func download(_ url: URL, pdf: Bool, imageOrigin: URL? = nil) async throws -> (Data, HTTPURLResponse) {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = pdf ? 90 : 10
+        config.timeoutIntervalForResource = imageOrigin == nil ? (pdf ? 90 : 10) : 5
         config.httpShouldSetCookies = false
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
-        let guardrail = DownloadGuard(pdf ? Transfer.maxBytes : 2_000_000)
+        let guardrail = DownloadGuard(imageOrigin == nil ? (pdf ? Transfer.maxBytes : 2_000_000) : 5_000_000, origin: imageOrigin)
         let (temp, response): (URL, URLResponse)
         do {
             (temp,response) = try await session.download(from: url, delegate: guardrail)

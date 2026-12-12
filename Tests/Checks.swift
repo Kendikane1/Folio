@@ -110,8 +110,39 @@ struct Checks {
         try expect(clean.contains("3 Results") && clean.contains("in June"), "Keep numbered heading and lower-page body")
         let sparse = [row("2 Notes", 60), row("1One short note", 45, 8)]
         try expect(Flow.focusedText(sparse, crop: crop, first: false, margins: []).contains("One short note"), "Preserve sparse pages")
+        let drawn = root.appendingPathComponent("diagram.pdf")
+        try diagram(at: drawn)
+        guard let sample = PDFDocument(url: drawn), let drawing = sample.page(at: 0) else { throw ImportIssue.invalidPDF }
+        let parts = PageArt.passages(drawing, index: 0, focus: true)
+        let art = parts.compactMap { if case .illustration(let figure) = $0 { return figure }; return nil }
+        let body = parts.compactMap { if case .prose(let text) = $0 { return text }; return nil }.joined()
+        try expect(art.count == 1 && art.first?.caption == "Figure 1: Red square", "Locate a vector figure and distinguish a prose reference")
+        try expect(body.contains("Figure 1 shows") && body.contains("closing paragraph") && !body.contains("Red square"),
+                   "Keep surrounding prose and avoid duplicate captions")
+        try expect(hasInk(art.first?.bitmap(drawn, pixels: 600), red: true), "Render the expected red artwork from the saved PDF")
         let focused = Flow.focusedBlocks(page, index: 0).joined(separator: " ")
         if CommandLine.arguments.contains("--network") {
+            var diagrams: [Figure] = []
+            var appendixProse: [String] = []
+            var formulae: [Figure] = []
+            for index in 0..<pdf.pageCount {
+                guard let sheet = pdf.page(at: index) else { throw ImportIssue.invalidPDF }
+                let passages = PageArt.passages(sheet, index: index, focus: true)
+                if index >= 13 {
+                    for case .prose(let text) in passages { appendixProse.append(text) }
+                }
+                for case .illustration(let item) in passages {
+                    if item.equation { formulae.append(item) } else { diagrams.append(item) }
+                }
+            }
+            try expect(diagrams.map { $0.anchor + 1 } == [3, 4, 13, 14, 15], "arXiv figures on pages 3, 4, 13, 14 and 15")
+            try expect(diagrams.enumerated().allSatisfy { $1.caption.hasPrefix("Figure " + String($0 + 1) + ":") } &&
+                       diagrams[1].caption.hasSuffix("in parallel.") && diagrams[3].caption.hasSuffix("for this word."),
+                       "Join split labels and multiline captions in order")
+            try expect(!appendixProse.joined().contains("Input-Input"), "Suppress duplicate panel labels outside the artwork")
+            try expect(formulae.map { $0.anchor + 1 } == [4, 5, 7], "arXiv display equations on pages 4, 5 and 7")
+            try expect((diagrams + formulae).allSatisfy { hasInk($0.bitmap(url, pixels: 1500)) },
+                       "All eight PDF regions render nonblank from disk")
             try expect(focused.contains("Attention Is All You Need") && focused.contains("Abstract") && focused.contains("training data"), "Live focus retains title, abstract and closing words")
             try expect(!focused.contains("@") && !focused.contains("arXiv:") && !focused.contains("Equal contribution"), "Live focus suppresses email, stamp and contribution notes")
         } else {
@@ -265,6 +296,29 @@ struct Checks {
         mixed.open(article.id)
         mixed.commit { $0.save(article.id, Position(textFraction: 0.43), text: true) }
         mixed.update(article.id) { $0.marks = [Mark(text: offline.blocks[2].text, index: 2, rects: [])] }
+        let drawingHTML = markup.replacingOccurrences(of: "<svg><text>Never import</text></svg>", with: """
+        <svg viewBox="0 0 200 100"><script>Never import</script>
+        <rect x="12" y="10" width="180" height="80" fill="#e02020" onclick="alert(1)"/></svg>
+        """)
+        let vector = VectorDrawing.file(Data("""
+        <svg viewBox="0 0 120 80"><script>alert(1)</script><image href="https://example.net/"/>
+        <rect onclick="alert(1)" width="25" height="20" fill="blue"/></svg>
+        """.utf8))
+        try expect(vector?.markup.contains("<rect") == true && vector?.markup.contains("alert") == false &&
+                   vector?.markup.contains("example.net") == false, "Rebuild static SVG without script, handlers or external images")
+        let upgraded = try await Article.prepare(Data(drawingHTML.utf8), url: webURL)
+        let added = try mixed.addFigures(upgraded, to: article)
+        try expect(offline.figures == nil && added.count == 1 && added.first?.anchor == 3 && added.first?.caption == "Low tide",
+                   "Match a new illustration to the existing caption in a legacy article")
+        let changed = try Article.extract(Data(markup.replacingOccurrences(of: "estuary", with: "bay").utf8), url: webURL)
+        try expect((try? mixed.addFigures(changed, to: article)) == nil, "Decline a refresh that would change saved text")
+        let after = try JSONDecoder().decode(Article.self, from: Data(contentsOf: mixed.file(article)))
+        try expect(after.figures?.first?.ratio == 2 && hasInk(after.figures?.first?.bitmap(nil, pixels: 600), red: true),
+                   "Reopen the offline SVG snapshot and check its aspect ratio and red pixels")
+        try expect(!ArticleArt.allowed(URL(string: "https://elsewhere.example/a.png")!, from: webURL) &&
+                   !ArticleArt.allowed(URL(string: "http://example.net/a.png")!, from: webURL) &&
+                   ArticleArt.allowed(URL(string: "https://example.net/a.png")!, from: webURL),
+                   "Limit automatic picture requests to the article HTTPS origin")
         let reopened = Library(folder: mixedFolder, group: mixedGroup)
         try expect(reopened.shelf.collectionNames.count == 2 && reopened.shelf.scoped(.collection("River studies")).papers.count == 2, "Persist mixed collections across relaunch")
         try expect(reopened.shelf.scoped(.articles).current?.id == article.id && reopened.shelf.scoped(.papers).current?.id == pdfItem.id, "Separate articles from papers")
@@ -291,6 +345,15 @@ struct Checks {
             try expect(again.pending == 0 && post.title == "Plato’s Key" && post.source == blog, "Import Plato’s Key from the shared inbox")
             try expect(saved.blocks.filter { $0.kind == .heading }.count >= 5 && saved.blocks.filter { $0.kind == .caption }.count >= 6, "Retain section headings and figure captions")
             try expect(saved.blocks.flatMap(\.links).count > 1 && (post.minutes ?? 0) > 3, "Retain references and estimate reading time")
+            let media = saved.figures ?? []
+            let charts = media.filter { $0.image != nil && !$0.caption.isEmpty }
+            let links = media.filter { $0.image == nil }.compactMap { $0.link?.fragment }
+            try expect(charts.count == 4 && charts.allSatisfy { hasInk($0.bitmap(nil, pixels: 800)) },
+                       "Reopen four nonblank static chart panels from the article snapshot")
+            try expect(Set(charts.map(\.anchor)).count == 2 && charts.allSatisfy { saved.blocks[$0.anchor].text == $0.caption },
+                       "Match paired chart panels to their two original captions")
+            try expect(links == ["mx", "cx", "fig6", "ss"], "Link four dynamic diagrams to the corresponding source fragments")
+            try expect(media.contains { $0.anchor == 0 && hasInk($0.bitmap(nil, pixels: 600)) }, "Save and reload the article cover image")
             again.remove(post.id)
         }
         let broken = Archive(folder: local)
@@ -305,6 +368,35 @@ struct Checks {
             try expect(remote.0.hash == paper.hash, "Remote matches offline")
         }
         print("\(checks) checks passed")
+    }
+
+    static func hasInk(_ image: CGImage?, red: Bool = false) -> Bool {
+        guard let image, max(image.width, image.height) >= 500,
+              let context = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+        var count = 0
+        for i in stride(from: 0, to: 128 * 512, by: 4) {
+            if red ? (bytes[i] > 160 && bytes[i + 1] < 80 && bytes[i + 2] < 80) : bytes[i + 1] < 215 { count += 1 }
+        }
+        return count > 50
+    }
+
+    static func diagram(at url: URL) throws {
+        var box = CGRect(x: 10, y: 20, width: 612, height: 792)
+        guard let c = CGContext(url as CFURL, mediaBox: &box, nil) else { throw ImportIssue.invalidPDF }
+        c.beginPDFPage(nil)
+        c.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        c.fill(CGRect(x: 190, y: 400, width: 200, height: 200))
+        c.setFillColor(gray: 0, alpha: 1)
+        for (text, y) in [("Figure 1 shows a simple shape.", 700), ("Figure 1: Red square", 375), ("A closing paragraph.", 300)] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]))
+            c.textPosition = CGPoint(x: 120, y: y)
+            CTLineDraw(line, c)
+        }
+        c.endPDFPage()
+        c.closePDF()
     }
 
     static func fixture(at url: URL) throws {

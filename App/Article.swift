@@ -16,8 +16,20 @@ struct Article: Codable {
         var destination: URL
     }
     var blocks: [Block]
+    var figures: [Figure]?
 
     static func extract(_ data: Data, url: URL) throws -> (Paper, Data) {
+        let (paper, body, _) = try parse(data, url: url)
+        return (paper, try JSONEncoder().encode(body))
+    }
+
+    static func prepare(_ data: Data, url: URL) async throws -> (Paper, Data) {
+        var (paper, body, candidates) = try parse(data, url: url)
+        body.figures = try await ArticleArt.resolve(candidates, source: url)
+        return (paper, try JSONEncoder().encode(body))
+    }
+
+    private static func parse(_ data: Data, url: URL) throws -> (Paper, Article, [ArticleArt]) {
         guard (1...maxBytes).contains(data.count), url.scheme == "https", let host = url.host,
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw ImportIssue.article }
         parts.fragment = nil
@@ -42,7 +54,7 @@ struct Article: Codable {
         var paper = Paper(title: String(title.prefix(500)), byline: byline, hash: key, count: body.blocks.count)
         paper.source = source
         paper.minutes = max(1, (words + 219) / 220)
-        return (paper, try JSONEncoder().encode(body))
+        return (paper, body, parser.art)
     }
 }
 
@@ -53,6 +65,8 @@ private final class ArticleParser {
     var body: Node?, main: Node?, content: Node?
     var articles: [Node] = []
     var nodes = 0
+    var art: [ArticleArt] = []
+    var figureURL: URL?
     var blocks: [Article.Block] = []
     private let skip: Set<String> = ["script","style","noscript","template","svg","canvas","nav","aside",
         "footer","form","button","input","textarea","select","iframe","audio","video","object","embed","dialog"]
@@ -112,6 +126,7 @@ private final class ArticleParser {
             throw ImportIssue.article
         }
         try collect(root)
+        let originalCount = blocks.count
         if let i = blocks.firstIndex(where: { $0.kind == .heading && $0.text == heading }), i < 4 {
             blocks.removeFirst(i + 1)
         }
@@ -123,11 +138,28 @@ private final class ArticleParser {
         if let first = blocks.first, !author.isEmpty && first.text == author { blocks.removeFirst() }
         let prose = blocks.filter { [.paragraph, .quote, .list].contains($0.kind) }
         guard prose.reduce(0, { $0 + $1.text.count }) >= 120, blocks.count <= 2500 else { throw ImportIssue.article }
+        let removed = originalCount - blocks.count
+        art = art.filter { $0.anchor >= removed }
+        for i in art.indices { art[i].anchor -= removed }
         return Article(blocks: blocks)
     }
     func collect(_ node: Node) throws {
-        guard node.pointee.type == XML_ELEMENT_NODE, !ignored(node) else { return }
+        guard node.pointee.type == XML_ELEMENT_NODE, !picture(node), !ignored(node) else { return }
         try Task.checkCancellation()
+        if name(node) == "figure" {
+            let previous = figureURL
+            var parts = URLComponents(url: source, resolvingAgainstBaseURL: false)
+            parts?.fragment = prop(node, "id")
+            figureURL = parts?.url ?? source
+            let start = art.count
+            let first = blocks.count
+            try children(node, collect)
+            if let caption = blocks[first...].first(where: { $0.kind == .caption }) {
+                for i in start..<art.count { art[i].caption = caption.text }
+            }
+            figureURL = previous
+            return
+        }
         let kind: Article.Block.Kind
         switch name(node) {
         case "h1","h2","h3","h4","h5","h6": kind = .heading
@@ -156,7 +188,7 @@ private final class ArticleParser {
                 text += String(cString: value)
                 return
             }
-            guard item.pointee.type == XML_ELEMENT_NODE, !ignored(item) else { return }
+            guard item.pointee.type == XML_ELEMENT_NODE, !picture(item), !ignored(item) else { return }
             let tag = name(item)
             if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
             if tag == "a", let path = prop(item, "href"), !path.hasPrefix("#"),
@@ -173,5 +205,33 @@ private final class ArticleParser {
         guard !text.isEmpty else { return }
         guard text.utf8.count < 150_000, blocks.count < 2500 else { throw ImportIssue.article }
         blocks.append(.init(kind: kind, text: text, links: links))
+    }
+}
+
+private extension ArticleParser {
+    func picture(_ node: Node) -> Bool {
+        let tag = name(node)
+        let stage = prop(node, "class")?.split(separator: " ").contains("anim-stage") == true
+        guard ["img", "svg", "video", "canvas"].contains(tag) || stage else { return false }
+        guard art.count < 40, prop(node, "aria-hidden") != "true", prop(node, "hidden") == nil else { return true }
+        if stage { children(node) { if $0.pointee.type == XML_ELEMENT_NODE { _ = picture($0) } }; return true }
+        for key in ["width", "height"] {
+            if let value = prop(node, key), let length = Int(value), length < 48 { return true }
+        }
+        let alt = prop(node, "alt") ?? prop(node, "aria-label") ?? ""
+        var item = ArticleArt(anchor: blocks.count, alt: String(alt.prefix(800)), link: figureURL ?? source)
+        if tag == "svg" {
+            item.vector = VectorDrawing(node)
+            if item.vector == nil && figureURL == nil { return true }
+        } else {
+            let path = prop(node, "data-src") ?? prop(node, "poster") ?? prop(node, "src")
+                ?? prop(node, "srcset")?.split(separator: ",").first?.split(separator: " ").first.map(String.init)
+            if let path, !path.isEmpty, tag != "video" || prop(node, "poster") != nil,
+               let url = URL(string: path, relativeTo: source)?.absoluteURL, ArticleArt.allowed(url, from: source) {
+                item.remote = url
+            } else if figureURL == nil { return true }
+        }
+        art.append(item)
+        return true
     }
 }

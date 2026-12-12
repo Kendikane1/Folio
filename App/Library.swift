@@ -98,6 +98,33 @@ final class Library: ObservableObject {
         }
         return paper
     }
+    enum FigureIssue: LocalizedError {
+        case changed, missing
+        var errorDescription: String? {
+            switch self {
+            case .changed: return "The source text changed. Your saved article and highlights are unchanged."
+            case .missing: return "No new figures were available. Try opening the original."
+            }
+        }
+    }
+
+    // Keep the original blocks and links. Old highlights refer to block indices.
+    func addFigures(_ result: (Paper, Data), to item: Paper) throws -> [Figure] {
+        guard writable, item.isArticle, paper(item.id) != nil, result.0.hash == item.hash else { throw FigureIssue.changed }
+        let path = file(item)
+        var current = try JSONDecoder().decode(Article.self, from: Data(contentsOf: path))
+        let updated = try JSONDecoder().decode(Article.self, from: result.1)
+        guard current.blocks.map(\.text) == updated.blocks.map(\.text) else { throw FigureIssue.changed }
+        guard let figures = updated.figures, !figures.isEmpty else { throw FigureIssue.missing }
+        let old = current.figures ?? []
+        guard old.filter({ $0.image != nil }).allSatisfy({ previous in
+            figures.contains { $0.anchor == previous.anchor && $0.alt == previous.alt && $0.image != nil }
+        }) else { throw FigureIssue.missing }
+        current.figures = figures
+        try JSONEncoder().encode(current).write(to: path, options: .atomic)
+        return figures
+    }
+
     func add(_ input: Intake, start: Bool = true) {
         guard !busy else { return }
         busy = true

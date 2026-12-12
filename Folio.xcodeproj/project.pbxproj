@@ -31,6 +31,9 @@
 		DB2B43F28102BE20FA9138E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6360557891FDA5D11B733294 /* Assets.xcassets */; };
 		E02F8D86D19C1D5E82897881 /* FolioWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B80899754F261ACA83FC42D /* FolioWidget.swift */; };
 		ECFD9426CA271A3830594E81 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A830AC505C47C2B6ACFA098 /* Import.swift */; };
+		0CB58F7ABA142CB6A826428C /* Figures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D50DAD1AEEF98E52376F77D /* Figures.swift */; };
+		777F7C4BAA91A5D86C851268 /* PageArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1AFBA41E448CA3263792DCB /* PageArt.swift */; };
+		91A79A5FBB648C725A928B56 /* ArticleArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08AABF693D01A56D0A96798 /* ArticleArt.swift */; };
 		A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA02 /* Collections.swift */; };
 		A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */; };
 		A09413FDC9AE780BFA309A90 /* Article.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA00 /* Article.swift */; };
@@ -95,6 +98,9 @@
 		8D1D102F27B5E2E473F03056 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		989FD208A1C57589A84CDC11 /* Folio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Folio.swift; sourceTree = "<group>"; };
 		9A830AC505C47C2B6ACFA098 /* Import.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Import.swift; sourceTree = "<group>"; };
+		9D50DAD1AEEF98E52376F77D /* Figures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Figures.swift; sourceTree = "<group>"; };
+		E1AFBA41E448CA3263792DCB /* PageArt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageArt.swift; sourceTree = "<group>"; };
+		F08AABF693D01A56D0A96798 /* ArticleArt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArticleArt.swift; sourceTree = "<group>"; };
 		5C590ABEE9D5FB45679CBA02 /* Collections.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
 		5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArticleReader.swift; sourceTree = "<group>"; };
 		5C590ABEE9D5FB45679CBA00 /* Article.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Article.swift; sourceTree = "<group>"; };
@@ -234,6 +240,9 @@
 				6360557891FDA5D11B733294 /* Assets.xcassets */,
 				989FD208A1C57589A84CDC11 /* Folio.swift */,
 				9A830AC505C47C2B6ACFA098 /* Import.swift */,
+				9D50DAD1AEEF98E52376F77D /* Figures.swift */,
+				E1AFBA41E448CA3263792DCB /* PageArt.swift */,
+				F08AABF693D01A56D0A96798 /* ArticleArt.swift */,
 				5C590ABEE9D5FB45679CBA02 /* Collections.swift */,
 				5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */,
 				5C590ABEE9D5FB45679CBA00 /* Article.swift */,
@@ -441,6 +450,9 @@
 				04F0A7610883ECA4D7E18F31 /* Folio.swift in Sources */,
 				519AAA9C0C5ACA5B368EAC3F /* Models.swift in Sources */,
 				ECFD9426CA271A3830594E81 /* Import.swift in Sources */,
+				0CB58F7ABA142CB6A826428C /* Figures.swift in Sources */,
+				777F7C4BAA91A5D86C851268 /* PageArt.swift in Sources */,
+				91A79A5FBB648C725A928B56 /* ArticleArt.swift in Sources */,
 				A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */,
 				A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */,
 				A09413FDC9AE780BFA309A90 /* Article.swift in Sources */,
@@ -481,7 +493,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -505,7 +517,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -527,7 +539,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -551,7 +563,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -576,7 +588,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -753,7 +765,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";

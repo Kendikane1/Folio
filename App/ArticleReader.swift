@@ -9,6 +9,14 @@ struct ArticleReader: View {
     @AppStorage("readingSize") private var size = 19.0
     @AppStorage("readingTheme") private var theme = 0
     @State private var blocks: [Article.Block] = []
+    @AppStorage("showFigures") private var showFigures = true
+    @AppStorage("showCaptions") private var showCaptions = true
+    @State private var figures: [Figure] = []
+    @State private var legacy = false
+    @State private var gallery = false
+    @State private var selected: Figure?
+    @State private var fetching = false
+    @State private var refreshIssue: String?
     @State private var fraction = 0.0
     @State private var ready = false
     @State private var appearance = false
@@ -30,6 +38,9 @@ struct ArticleReader: View {
                 Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel("Library")
                 Text(source.host ?? "Article").font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
                 Menu {
+                    Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
+                    Button { refresh() } label: { Label("Download figures", systemImage: "arrow.down.circle") }
+                        .disabled(fetching || blocks.isEmpty)
                     Link(destination: source) { Label("Open original", systemImage: "safari") }
                     ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
                     Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
@@ -71,7 +82,18 @@ struct ArticleReader: View {
             }.padding(.horizontal, 14)
         }
         .foregroundStyle(ink).tint(Color.accent(dark)).background(background.ignoresSafeArea())
+        .viewer($selected)
+        .sheet(isPresented: $gallery) {
+            FigureList(items: figures) { item in
+                showFigures = true
+                jump = item.anchor
+            }
+        }
+        .alert("Article figures", isPresented: Binding(get: { refreshIssue != nil }, set: { if !$0 { refreshIssue = nil } })) {
+            Button("OK") { refreshIssue = nil }
+        } message: { Text(refreshIssue ?? "") }
         .task {
+            guard blocks.isEmpty else { return }
             let path = library.file(paper)
             do {
                 let article = try await Task.detached(priority: .userInitiated) {
@@ -79,17 +101,19 @@ struct ArticleReader: View {
                 }.value
                 guard !article.blocks.isEmpty else { throw ImportIssue.article }
                 fraction = paper.position.textFraction ?? 0
+                figures = article.figures ?? []
+                legacy = article.figures == nil
                 blocks = article.blocks
             } catch { failed = true }
         }
         .onChange(of: phase) { _, state in if state != .active { save() } }
         .onDisappear { save() }
-        .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false }
+        .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false; gallery = false; selected = nil }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             if phase == .active { save() }
         }
         .sheet(isPresented: $appearance) {
-            VStack(alignment: .leading, spacing: 20) {
+            ScrollView { VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     Text("Reading style").font(.system(.title2, design: .serif))
                     Spacer()
@@ -101,9 +125,10 @@ struct ArticleReader: View {
                     Text("Sepia").tag(1)
                     Text("Night").tag(2)
                 }.pickerStyle(.segmented)
-                Text("Hold a paragraph to highlight it. Open the original for images, video and interactive figures.")
+                FigureOptions()
+                Text("Tap a figure to zoom. Hold a paragraph to highlight it. Interactive figures open on the original site.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }.padding(24).presentationDetents([.height(290), .large]).presentationDragIndicator(.visible)
+            }.padding(24) }.presentationDetents([.height(420), .large]).presentationDragIndicator(.visible)
         }
         .confirmationDialog("Move this article to Finished?", isPresented: $finishing, titleVisibility: .visible) {
             Button("Mark as finished") { finish() }
@@ -118,11 +143,28 @@ struct ArticleReader: View {
                         Kicker("Article · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
                         Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
                         Text(paper.byline).font(.subheadline).foregroundStyle(.secondary)
-                        Link(destination: source) { Label("Original with figures", systemImage: "arrow.up.right.square") }
+                        Link(destination: source) { Label("Open original", systemImage: "arrow.up.right.square") }
                             .font(.footnote.weight(.medium))
                         Divider()
-                        ForEach(blocks.indices, id: \.self) { i in
-                            paragraph(i).id(i)
+                        if fetching { ProgressView("Saving figures…") }
+                        else if legacy {
+                            Button { refresh() } label: {
+                                Label("Download figures for this copy", systemImage: "arrow.down.circle")
+                            }.font(.subheadline)
+                        }
+                        ForEach(0...blocks.count, id: \.self) { i in
+                            let pictures = figures.filter { $0.anchor == i }
+                            let visible = i < blocks.count && (blocks[i].kind != .caption || showCaptions)
+                            if visible || (showFigures && !pictures.isEmpty) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    if showFigures {
+                                        ForEach(pictures) { figure in
+                                            InlineFigure(figure: figure, selection: $selected)
+                                        }
+                                    }
+                                    if visible { paragraph(i) }
+                                }.id(i)
+                            }
                         }
                         Divider()
                         Button { finish() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
@@ -146,6 +188,21 @@ struct ArticleReader: View {
                     if let target { proxy.scrollTo(target, anchor: .top); jump = nil }
                 }
             }
+        }
+    }
+
+    private func refresh() {
+        guard !fetching else { return }
+        fetching = true
+        Task {
+            defer { fetching = false }
+            do {
+                let result = try await Intake.remote(PaperLink(source.absoluteString)).prepare()
+                let saved = try library.addFigures(result, to: paper)
+                figures = saved
+                legacy = false
+                showFigures = true
+            } catch { refreshIssue = error.localizedDescription }
         }
     }
 

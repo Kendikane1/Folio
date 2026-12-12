@@ -179,6 +179,12 @@ extension Flow {
         guard lines.count > 2, lines.reduce(0, { $0 + $1.text.utf16.count }) >= raw.utf16.count * 3 / 4 else {
             return fallback()
         }
+        let margins = margins(page, index: index)
+        let text = focusedText(lines, crop: page.bounds(for: .cropBox), first: index == 0, margins: margins)
+        return text.isEmpty ? fallback() : blocks(text)
+    }
+
+    static func margins(_ page: PDFPage, index: Int) -> Set<String> {
         var margins = Set<String>()
         if let doc = page.document {
             for other in [index - 2, index - 1, index + 1, index + 2] where (0..<doc.pageCount).contains(other) {
@@ -189,8 +195,7 @@ extension Flow {
                 }
             }
         }
-        let text = focusedText(lines, crop: page.bounds(for: .cropBox), first: index == 0, margins: margins)
-        return text.isEmpty ? fallback() : blocks(text)
+        return margins
     }
 
     static func marginKey(_ text: String) -> String {

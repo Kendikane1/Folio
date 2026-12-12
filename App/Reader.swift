@@ -8,6 +8,10 @@ struct Reader: View {
     @Environment(\.colorScheme) private var scheme
     @StateObject var session: ReadingSession
     @State private var showMarks = false
+    @State private var gallery = false
+    @State private var selected: Figure?
+    @State private var destination: CGRect?
+    @AppStorage("showFigures") private var figures = true
     @State private var fonts = false
     @State private var jump = false
     @State private var finish = false
@@ -39,7 +43,7 @@ struct Reader: View {
             if session.document == nil {
                 ContentUnavailableView("PDF unavailable", systemImage: "doc.badge.ellipsis", description: Text("Try importing the original file again."))
             } else if session.textMode {
-                FlowPage(session: session, size: size, focus: focus).id(page).id(focus)
+                FlowPage(session: session, size: size, focus: focus, pdf: library.pdf(paper.id), selected: $selected, destination: $destination).id(page).id(focus)
             } else {
                 PDFSurface(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -51,13 +55,25 @@ struct Reader: View {
         .onChange(of: phase) { _, value in if value != .active { save() } }
         .onDisappear { save() }
         .onChange(of: library.resumeRequest) { _, _ in
+            gallery = false
+            selected = nil
             showMarks = false
             fonts = false
             jump = false
             finish = false
         }
+        .viewer($selected, pdf: library.pdf(paper.id)) { item in
+            session.go(item.anchor)
+            if session.textMode { session.toggleMode() }
+        }
+        .sheet(isPresented: $gallery) {
+            FigureList(pdf: library.pdf(paper.id)) { item in
+                session.go(item.anchor)
+                if session.textMode { figures = true; destination = item.region }
+            }
+        }
         .sheet(isPresented: $showMarks) { markList.presentationDragIndicator(.visible) }
-        .sheet(isPresented: $fonts) { ScrollView { fontOptions }.presentationDetents([.height(355), .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $fonts) { ScrollView { fontOptions }.presentationDetents([.height(480), .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $jump) { jumpOptions.presentationDetents([.height(230)]).presentationDragIndicator(.visible) }
         .confirmationDialog("Move this paper to Finished?", isPresented: $finish, titleVisibility: .visible) {
             Button("Mark as finished") {
@@ -82,6 +98,7 @@ struct Reader: View {
                 Button { session.toggleMode() } label: {
                     Label(session.textMode ? "Show original PDF" : "Read as text", systemImage: session.textMode ? "doc" : "text.alignleft")
                 }
+                Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
                 Button { showMarks = true } label: { Label("Highlights (\(session.marks.count))", systemImage: "highlighter") }
                 Button { finish = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                 ShareLink(item: library.pdf(paper.id)) { Label("Share original PDF", systemImage: "square.and.arrow.up") }
@@ -127,7 +144,8 @@ struct Reader: View {
                 Text("Night").tag(2)
             }.pickerStyle(.segmented)
             Toggle("Focus", isOn: $focus)
-            Text("Focus hides likely footnotes, running headers and author details. Turn it off to restore the full text. Check equations and figures in the PDF.").font(.footnote).foregroundStyle(.secondary)
+            FigureOptions()
+            Text("Focus hides likely footnotes, running headers and author details. Turn it off to restore the full text. Tap figures to zoom. Check the PDF for missing details.").font(.footnote).foregroundStyle(.secondary)
         }.padding(24)
     }
     private var jumpOptions: some View {
@@ -174,15 +192,23 @@ struct FlowPage: View {
     @ObservedObject var session: ReadingSession
     var size: Double
     let focus: Bool
-    @State private var paragraphs: [String] = []
+    let pdf: URL
+    @Binding var selected: Figure?
+    @Binding var destination: CGRect?
+    @AppStorage("showFigures") private var figures = true
+    @AppStorage("showCaptions") private var captions = true
+    @State private var paragraphs: [Passage] = []
     @State private var restored = false
     @State private var initialPage = -1
     var body: some View {
         Group {
-            if paragraphs.isEmpty {
+            if !paragraphs.contains(where: { part in
+                if case .illustration(let item) = part { return figures || item.equation || captions }
+                return true
+            }) {
                 ContentUnavailableView {
                     Label("No extractable text", systemImage: "doc.viewfinder")
-                } description: { Text("This page may be a scan or an illustration.") }
+                } description: { Text("This page may be a scan or contain only hidden figures.") }
                 actions: { Button("Show original PDF") { session.toggleMode() } }
             } else {
                 GeometryReader { viewport in
@@ -190,13 +216,29 @@ struct FlowPage: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 18) {
                                 ForEach(paragraphs.indices, id: \.self) { index in
-                                    let heading = Flow.isHeading(paragraphs[index])
-                                    Text(paragraphs[index])
-                                        .font(.system(size: heading ? size * 1.22 : size, weight: heading ? .semibold : .regular, design: .serif))
-                                        .lineSpacing(size * 0.32).textSelection(.enabled)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.top, heading && index > 0 ? 12 : 0)
+                                    switch paragraphs[index] {
+                                    case .prose(let text):
+                                        let heading = Flow.isHeading(text)
+                                        Text(text)
+                                            .font(.system(size: heading ? size * 1.22 : size, weight: heading ? .semibold : .regular, design: .serif))
+                                            .lineSpacing(size * 0.32).textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.top, heading && index > 0 ? 12 : 0)
+                                    case .illustration(let figure):
+                                        if figures || captions || figure.equation {
+                                            VStack(alignment: .leading, spacing: 12) {
+                                                if figures || figure.equation {
+                                                    InlineFigure(figure: figure, pdf: pdf, selection: $selected)
+                                                }
+                                                if captions && !figure.caption.isEmpty {
+                                                    Text(figure.caption).font(.system(size: size * 0.82, design: .serif))
+                                                        .lineSpacing(4).foregroundStyle(.secondary).textSelection(.enabled)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                }
+                                            }.id(figure.id)
+                                        }
+                                    }
                                 }
                             }.padding(24)
                             .onGeometryChange(for: Double.self) { content in
@@ -207,7 +249,18 @@ struct FlowPage: View {
                                 guard restored, initialPage == session.position.index, fraction.isFinite else { return }
                                 session.position.textFraction = fraction
                             }.id("PageBody")
-                        }.task {
+                        }.task(id: destination) {
+                            if let target = destination {
+                                await Task.yield()
+                                guard initialPage == session.position.index, !Task.isCancelled else { return }
+                                for case let .illustration(item) in paragraphs where item.region == target {
+                                    proxy.scrollTo(item.id, anchor: .top)
+                                }
+                                destination = nil
+                                restored = true
+                                return
+                            }
+                            guard !restored else { return }
                             let fraction = session.position.textFraction ?? 0
                             if fraction > 0 {
                                 await Task.yield()
@@ -220,10 +273,11 @@ struct FlowPage: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
+            guard initialPage < 0 else { return }
             let index = session.position.index
             initialPage = index
             if let page = session.document?.page(at: index), session.document?.allowsCopying == true {
-                paragraphs = focus ? Flow.focusedBlocks(page, index: index) : Flow.blocks(page.string ?? "", pageNumber: index + 1)
+                paragraphs = PageArt.passages(page, index: index, focus: focus)
             }
         }
     }
