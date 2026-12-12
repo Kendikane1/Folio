@@ -9,6 +9,15 @@
 | [Generated PDF and layout cases](results/focus-fixture.txt) | 62 of 62 checks passed on macOS |
 | [Live import and first-page extraction](results/focus-arxiv.txt) | 65 of 65 checks passed on macOS |
 | iPhone installation | The signed update installed over build 1. The device reported version 1.0, build 2 and a running Folio process. |
+| Physical Focus switch | On one iPhone, manual taps turned Focus off and back on. |
+| Clean build | `Tests/ios.sh` passed from a fresh public clone at [8f02340](https://github.com/Kendikane1/Folio/commit/8f02340bd50fd81b1fa8521c627d56881c87a251), including both extension bundle checks. |
+| [Simulator UI test](../Tests/FolioUITests.swift) | Failed on iOS 26.5. The simulated Focus tap left its reported value at 1. |
+
+### Simulator discrepancy
+
+A first run timed out waiting for the next-page control. A repeat opened page two, switched to text mode and opened Appearance. The Focus value did not change after a tap. Diagnostic retries with longer waits, a tap near the trailing edge and a tap on the switch control also failed. The cause remains unresolved. The simulator test stopped before checking relaunch, widget URL resume and the import sheet. The physical switch observation is separate from the automatic checks.
+
+### What Focus checks
 
 The [layout cases](../Tests/Checks.swift) supply line rectangles for a title, byline, abstract, running header, numbered heading, body text, page number and several footnote styles. A sparse page tests the fallback. The live check inspects the first page of arXiv 1706.03762 for a title, abstract heading and closing words. It also checks for the absence of email markers, the margin stamp and a contribution note. The sample was used during development. These checks do not establish accuracy on other publishers, multi-column layouts or scanned pages.
 
