@@ -24,6 +24,7 @@ struct Root: View {
     @State private var choosing = false
     @State private var afterDismiss = false
     @State private var details: Paper?
+    @State private var management: ManagementPage?
     @State private var start = true
     @State private var incoming: URL?
     var body: some View {
@@ -36,7 +37,7 @@ struct Root: View {
                     Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
                 }
             } else {
-                Bookshelf(adding: $adding, details: $details, scope: $scope)
+                Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
             }
             if library.busy {
                 Color.black.opacity(0.2).ignoresSafeArea()
@@ -59,6 +60,9 @@ struct Root: View {
                 library.add(.remote(link), start: start)
             }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
+        .sheet(item: $management) { page in
+            ManagementView(page: page).environmentObject(library).presentationDragIndicator(.visible)
+        }
         .sheet(item: $details) { paper in
             PaperInfo(paper: paper).environmentObject(library).presentationDragIndicator(.visible)
         }
@@ -76,13 +80,17 @@ struct Root: View {
             adding = false
             choosing = false
             details = nil
+            management = nil
             if library.busy { incoming = url } else { handle(url) }
         }
         .onChange(of: library.busy) { _, busy in
             if !busy, let incoming { self.incoming = nil; handle(incoming) }
         }
         .onChange(of: phase, initial: true) { _, new in
-            if new == .active { library.refreshInbox() }
+            if new == .active { library.expireArchive(); library.refreshInbox() }
+        }
+        .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now in
+            if phase == .active { library.expireArchive(now: now) }
         }
     }
     private func handle(_ url: URL) {
@@ -97,6 +105,7 @@ struct Bookshelf: View {
     @Binding var adding: Bool
     @Binding var details: Paper?
     @Binding var scope: LibraryScope
+    @Binding var management: ManagementPage?
     @State private var tab = 0
     @State private var search = ""
     @State private var searching = false
@@ -133,7 +142,7 @@ struct Bookshelf: View {
                             }
                     }.padding(5).background(.quaternary, in: .rect(cornerRadius: 15))
                 }
-                if library.shelf.papers.isEmpty { welcome }
+                if library.shelf.active.isEmpty { welcome }
                 else {
                     LibraryScopes(shelf: library.shelf, scope: $scope)
                         .padding(.vertical, -8)
@@ -156,10 +165,10 @@ struct Bookshelf: View {
         }.foregroundStyle(Color.ink(dark)).buttonStyle(.plain).scrollDismissesKeyboard(.interactively)
     }
     private var header: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 6) {
             Text("Folio").font(.system(size: 43, weight: .medium, design: .serif)).tracking(-1.7)
             Spacer()
-            if !library.shelf.papers.isEmpty {
+            if !library.shelf.active.isEmpty {
                 Button {
                     searching.toggle()
                     search = ""
@@ -168,6 +177,12 @@ struct Bookshelf: View {
                     Image(systemName: searching ? "xmark" : "magnifyingglass").font(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel(searching ? "Close search" : "Search library")
             }
+            Menu {
+                Button { management = .archive } label: { Label("Archive", systemImage: "archivebox") }
+                Button { management = .storage } label: { Label("Storage", systemImage: "internaldrive") }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+            }.accessibilityLabel("Library options")
             Button { adding = true } label: {
                 Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 45, height: 45)
                     .foregroundStyle(Color.surface(dark)).background(Color.accent(dark), in: Circle())
@@ -181,7 +196,7 @@ struct Bookshelf: View {
                 Text("A few pages\nat a time.").font(.system(size: 37, weight: .medium, design: .serif))
                     .foregroundStyle(Color.paper).fixedSize(horizontal: false, vertical: true)
                 Button { adding = true } label: {
-                    Label("Add your first read", systemImage: "plus").font(.subheadline.weight(.semibold))
+                    Label(library.shelf.papers.isEmpty ? "Add your first read" : "Add a read", systemImage: "plus").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18).padding(.vertical, 14).foregroundStyle(Color.spruce).background(Color.paper, in: Capsule())
                 }.padding(.top, 18)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(25).background { CoverBackground() }.clipShape(.rect(cornerRadius: 26))

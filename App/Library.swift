@@ -21,6 +21,7 @@ final class Library: ObservableObject {
             shelf = try disk.load()
             writable = true
             lastPublished = Bridge.snapshot(at: group)
+            expireArchive()
             publish()
         } catch { self.error = error.localizedDescription }
     }
@@ -63,10 +64,39 @@ final class Library: ObservableObject {
         else { reader = nil }
     }
     func open(_ id: UUID) {
-        guard paper(id) != nil else { error = "This item is no longer in your library."; return }
+        guard let item = paper(id), item.archivedAt == nil else { error = "This item is no longer in your library."; return }
         if reader?.id == id { return }
         if commit({ $0.open(id) }) { reader = paper(id) }
     }
+    func archive(_ id: UUID, now: Date = Date()) {
+        guard let item = paper(id), item.archivedAt == nil else { return }
+        update(id) { $0.archivedAt = now }
+        if paper(id)?.archivedAt != nil, reader?.id == id { reader = nil }
+    }
+
+    func restore(_ id: UUID, now: Date = Date()) {
+        guard let date = paper(id)?.removalDate else { return }
+        guard date > now else { expireArchive(now: now); return }
+        update(id) { $0.archivedAt = nil }
+    }
+
+    // Only remove app-owned files for explicit, expired archive entries.
+    // Keep the entry for a later retry if the file cannot be deleted.
+    func expireArchive(now: Date = Date()) {
+        guard writable else { return }
+        var removed = Set<UUID>()
+        for item in shelf.papers {
+            guard let deadline = item.removalDate, deadline <= now else { continue }
+            do {
+                try FileManager.default.removeItem(at: file(item))
+                removed.insert(item.id)
+            } catch let problem as CocoaError where problem.code == .fileNoSuchFile {
+                removed.insert(item.id)
+            } catch { self.error = error.localizedDescription }
+        }
+        if !removed.isEmpty { commit { $0.papers.removeAll { removed.contains($0.id) } } }
+    }
+
     func remove(_ id: UUID) {
         guard let existing = paper(id), commit({ $0.papers.removeAll { $0.id == id } }) else { return }
         do { try FileManager.default.removeItem(at: file(existing)) } catch { self.error = error.localizedDescription }
@@ -74,11 +104,16 @@ final class Library: ObservableObject {
     func store(_ result: (Paper, Data)) throws -> Paper {
         let (paper, data) = result
         guard writable else { throw ImportIssue.storage }
+        expireArchive()
         if let copy = shelf.papers.first(where: { $0.hash == paper.hash }) {
             // Restore an offline file without resetting the reader or its highlights.
             let existing = file(copy)
             if !FileManager.default.fileExists(atPath: existing.path) {
                 try data.write(to: existing, options: .atomic)
+            }
+            if copy.archivedAt != nil {
+                restore(copy.id)
+                guard let restored = self.paper(copy.id), restored.archivedAt == nil else { throw ImportIssue.storage }
             }
             if copy.arxiv == nil, paper.arxiv != nil {
                 update(copy.id) { saved in
@@ -121,8 +156,20 @@ final class Library: ObservableObject {
             figures.contains { $0.anchor == previous.anchor && $0.alt == previous.alt && $0.image != nil }
         }) else { throw FigureIssue.missing }
         current.figures = figures
+        current.imagesRemoved = nil
         try JSONEncoder().encode(current).write(to: path, options: .atomic)
         return figures
+    }
+
+    func clearFigures(_ id: UUID) async throws {
+        guard writable, let item = paper(id), item.isArticle else { throw ImportIssue.storage }
+        let path = file(item)
+        let (original, smaller) = try await StorageEntry.withoutImages(at: path)
+        // An expiry or a new download may have happened during preparation.
+        guard paper(id) != nil, try Data(contentsOf: path, options: .mappedIfSafe) == original else {
+            throw ImportIssue.storage
+        }
+        try smaller.write(to: path, options: .atomic)
     }
 
     func add(_ input: Intake, start: Bool = true) {

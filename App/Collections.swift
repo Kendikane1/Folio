@@ -15,10 +15,10 @@ enum LibraryScope: Hashable {
 
 extension Shelf {
     var collectionNames: [String] {
-        Set(papers.flatMap { $0.collections ?? [] }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Set(active.flatMap { $0.collections ?? [] }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     func scoped(_ scope: LibraryScope) -> Shelf {
-        Shelf(papers: papers.filter(scope.includes))
+        Shelf(papers: active.filter(scope.includes))
     }
     mutating func toggleCollection(_ input: String, for id: UUID) {
         let trimmed = input.split(whereSeparator: \.isWhitespace).joined(separator: " ")

@@ -30,6 +30,8 @@ struct Paper: Codable, Identifiable, Equatable {
     var source: URL?
     var minutes: Int?
     var collections: [String]?
+    var archivedAt: Date?
+    var removalDate: Date? { archivedAt?.addingTimeInterval(14 * 24 * 60 * 60) }
     var isArticle: Bool { source != nil }
     var bookmark: Bookmark {
         Bookmark(id: id, title: title, byline: byline, page: min(position.index + 1, count), count: count, queued: status == .queue,
@@ -38,15 +40,22 @@ struct Paper: Codable, Identifiable, Equatable {
 }
 struct Shelf: Codable, Equatable {
     var papers: [Paper] = []
-    var current: Paper? { papers.first { $0.status == .reading } ?? papers.first { $0.status == .queue } }
+    var active: [Paper] { papers.filter { $0.archivedAt == nil } }
+    var archived: [Paper] {
+        papers.filter { $0.archivedAt != nil }.sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+    }
+    var current: Paper? {
+        papers.first { $0.archivedAt == nil && $0.status == .reading } ??
+            papers.first { $0.archivedAt == nil && $0.status == .queue }
+    }
     mutating func open(_ id: UUID) {
-        guard let i = papers.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = papers.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else { return }
         var paper = papers.remove(at: i)
         paper.status = .reading
         papers.insert(paper, at: 0)
     }
     mutating func save(_ id: UUID, _ position: Position, text: Bool) {
-        guard let i = papers.firstIndex(where: { $0.id == id }), papers[i].status == .reading,
+        guard let i = papers.firstIndex(where: { $0.id == id && $0.archivedAt == nil }), papers[i].status == .reading,
               (0..<papers[i].count).contains(position.index) else { return }
         papers[i].position = position
         papers[i].textMode = text

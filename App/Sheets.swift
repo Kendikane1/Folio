@@ -43,6 +43,7 @@ struct PaperInfo: View {
     @Environment(\.dismiss) private var dismiss
     let paper: Paper
     @State private var deleting = false
+    @State private var archiving = false
     @State private var editing = false
     @State private var title = ""
     var body: some View {
@@ -90,8 +91,12 @@ struct PaperInfo: View {
                 } else {
                     ShareLink(item: library.pdf(paper.id)) { Label("Share original PDF", systemImage: "square.and.arrow.up") }
                 }
+                Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                 Button(role: .destructive) { deleting = true } label: { Label("Remove from Folio", systemImage: "trash") }
             }.padding(24)
+        }.archivePrompt($archiving) {
+            library.archive(paper.id)
+            dismiss()
         }.confirmationDialog("Remove this item and its highlights from Folio?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Remove item", role: .destructive) { library.remove(paper.id); dismiss() }
             Button("Cancel", role: .cancel) {}

@@ -17,6 +17,7 @@ struct Article: Codable {
     }
     var blocks: [Block]
     var figures: [Figure]?
+    var imagesRemoved: Bool?
 
     static func extract(_ data: Data, url: URL) throws -> (Paper, Data) {
         let (paper, body, _) = try parse(data, url: url)

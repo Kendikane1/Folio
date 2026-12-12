@@ -21,6 +21,7 @@ struct ArticleReader: View {
     @State private var ready = false
     @State private var appearance = false
     @State private var failed = false
+    @State private var archiving = false
     @State private var finishing = false
     @State private var jump: Int?
     private var dark: Bool { theme == 0 ? scheme == .dark : theme == 2 }
@@ -43,6 +44,7 @@ struct ArticleReader: View {
                         .disabled(fetching || blocks.isEmpty)
                     Link(destination: source) { Label("Open original", systemImage: "safari") }
                     ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                    Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                     Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                 } label: { icon("ellipsis.circle") }.accessibilityLabel("Reading options")
             }.padding(.horizontal, 10)
@@ -102,7 +104,7 @@ struct ArticleReader: View {
                 guard !article.blocks.isEmpty else { throw ImportIssue.article }
                 fraction = paper.position.textFraction ?? 0
                 figures = article.figures ?? []
-                legacy = article.figures == nil
+                legacy = article.figures == nil || article.imagesRemoved == true
                 blocks = article.blocks
             } catch { failed = true }
         }
@@ -129,6 +131,10 @@ struct ArticleReader: View {
                 Text("Tap a figure to zoom. Hold a paragraph to highlight it. Interactive figures open on the original site.")
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(24) }.presentationDetents([.height(420), .large]).presentationDragIndicator(.visible)
+        }
+        .archivePrompt($archiving) {
+            save()
+            library.archive(paper.id)
         }
         .confirmationDialog("Move this article to Finished?", isPresented: $finishing, titleVisibility: .visible) {
             Button("Mark as finished") { finish() }

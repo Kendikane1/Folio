@@ -328,6 +328,68 @@ struct Checks {
         try expect(reopened.reader?.position.textFraction == 0.43 && reopened.reader?.marks.first?.index == 2, "Resume article with highlights from widget")
         let duplicate = try Article.extract(Data(markup.utf8), url: URL(string: "https://example.net/posts/river")!)
         try expect(try reopened.store(duplicate).position.textFraction == 0.43 && reopened.shelf.papers.count == 2, "Ignore URL fragments when deduplicating")
+        let beforeArchiving = reopened.paper(article.id)
+        let start = Date()
+        let cutoff = start.addingTimeInterval(14 * 86_400)
+        reopened.archive(article.id, now: start)
+        try expect(reopened.reader == nil && reopened.shelf.archived.map(\.id) == [article.id] &&
+                   reopened.shelf.scoped(.all).papers.map(\.id) == [pdfItem.id] &&
+                   reopened.shelf.scoped(.articles).papers.isEmpty && !reopened.shelf.collectionNames.contains("Reading list"),
+                   "Archive hides the reader, article, highlights and empty collections from the shelf")
+        try expect(Bridge.snapshot(at: mixedGroup)?.id == pdfItem.id, "Archiving the current article advances the widget")
+        let reload = Library(folder: mixedFolder, group: mixedGroup)
+        try expect(reload.shelf.archived.first?.id == article.id && reload.shelf.current?.id == pdfItem.id,
+                   "Archive survives relaunch without resuming the hidden item")
+        reopened.archive(pdfItem.id, now: start)
+        try expect(reopened.shelf.current == nil && reopened.shelf.active.isEmpty && Bridge.snapshot(at: mixedGroup) == nil,
+                   "Clear the widget when every item is archived")
+        reopened.restore(pdfItem.id, now: start)
+        reopened.expireArchive(now: cutoff.addingTimeInterval(-1))
+        try expect(reopened.paper(article.id)?.removalDate == cutoff && FileManager.default.fileExists(atPath: reopened.file(article).path),
+                   "Keep the saved file one second before the 14-day cutoff")
+        reopened.restore(article.id, now: cutoff.addingTimeInterval(-1))
+        reopened.expireArchive(now: cutoff)
+        try expect(reopened.paper(article.id) == beforeArchiving && Bridge.snapshot(at: mixedGroup)?.id == article.id,
+                   "Restore the exact reading state, collections and highlights and cancel expiry")
+        reopened.archive(article.id)
+        let sizes = await StorageEntry.scan(reopened.shelf.papers.map { ($0, reopened.file($0)) })
+        let originalBytes = try Data(contentsOf: reopened.file(article)).count
+        guard let usage = sizes.first(where: { $0.id == article.id }) else { throw ImportIssue.storage }
+        try expect(usage.bytes == originalBytes && usage.reclaimable > 0 && usage.paper.archivedAt != nil &&
+                   sizes.first(where: { $0.id == pdfItem.id })?.reclaimable == 0 &&
+                   sizes.compactMap(\.bytes) == sizes.compactMap(\.bytes).sorted(by: >),
+                   "Measure actual saved files largest first, including the archive, with no removable PDF images")
+        try await reopened.clearFigures(article.id)
+        let reduced = try Data(contentsOf: reopened.file(article))
+        let textOnly = try JSONDecoder().decode(Article.self, from: reduced)
+        try expect(originalBytes - reduced.count == usage.reclaimable && textOnly.figures?.first?.image == nil &&
+                   textOnly.imagesRemoved == true, "Removing figures frees the displayed byte estimate")
+        try expect(textOnly.blocks.map(\.text) == after.blocks.map(\.text) &&
+                   textOnly.blocks.flatMap(\.links).map(\.destination) == after.blocks.flatMap(\.links).map(\.destination) &&
+                   textOnly.figures?.first?.caption == after.figures?.first?.caption,
+                   "Keep article text, captions and source links when clearing figures")
+        let cleared = await StorageEntry.scan([(article, reopened.file(article))])
+        try expect(cleared.first?.reclaimable == 0, "Recalculate storage after clearing image data")
+        let restoredCopy = try reopened.store(duplicate)
+        try expect(restoredCopy == beforeArchiving && reopened.shelf.archived.isEmpty && reopened.shelf.papers.count == 2,
+                   "Reimport restores the archived item with its position and highlights without duplication")
+        _ = try reopened.addFigures(upgraded, to: article)
+        let redownload = try JSONDecoder().decode(Article.self, from: Data(contentsOf: reopened.file(article)))
+        try expect(redownload.imagesRemoved == nil && hasInk(redownload.figures?.first?.bitmap(nil, pixels: 600), red: true),
+                   "Download figures again into the cleared copy")
+        let cleanupFolder = root.appendingPathComponent("expiry")
+        let cleanup = Library(folder: cleanupFolder, group: nil)
+        let expiring = try cleanup.store(prepared)
+        let safeCopy = try cleanup.store(upgraded)
+        cleanup.archive(expiring.id, now: start)
+        cleanup.expireArchive(now: cutoff)
+        try expect(cleanup.paper(expiring.id) == nil && !FileManager.default.fileExists(atPath: cleanup.file(expiring).path) &&
+                   FileManager.default.fileExists(atPath: cleanup.file(safeCopy).path) && FileManager.default.fileExists(atPath: url.path),
+                   "At 14 days remove only the archived PDF and preserve its external original")
+        cleanup.archive(safeCopy.id, now: Date().addingTimeInterval(-15 * 86_400))
+        let cold = Library(folder: cleanupFolder, group: nil)
+        try expect(cold.shelf.papers.isEmpty && !FileManager.default.fileExists(atPath: cold.file(safeCopy).path),
+                   "Remove an overdue article and its offline figures on launch")
         reopened.commit { $0.toggleCollection("River studies", for: article.id) }
         try expect(reopened.shelf.scoped(.collection("River studies")).papers.count == 1 && reopened.paper(article.id)?.collections == ["Reading list"], "Remove membership without deleting content")
         reopened.remove(article.id)

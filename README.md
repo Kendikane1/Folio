@@ -25,6 +25,18 @@ In a paper, choose **Read as text**. Articles open in reading mode automatically
 - **AA → Show figures** and **Show captions** work independently. Numbered display equations that Folio recognizes stay with the prose.
 - For articles saved before figure support, use **… → Download figures** once while online. Folio checks that the text still matches before adding artwork to the saved copy. An interactive diagram with no static image can open at the source.
 
+## Set a read aside
+
+Choose **Archive for 14 days** in **Details** or the reader’s **…** menu. Archived papers and articles disappear from library views, search, highlights, collections and the widget. Open **… → Archive** in the library to see the deletion date, restore an item or delete it early. Restoring keeps its position, status, highlights and collections. Importing the same item before expiry also restores it.
+
+After 14 days (336 hours), Folio permanently deletes the saved copy and its highlights. It checks at launch, when returning to the foreground, every minute while active and before storing imports. If the app is closed, removal waits until it runs again. The source file in Files is untouched.
+
+## Manage storage
+
+Open **… → Storage** in the library for a breakdown of saved files, largest first. The total includes archived copies and excludes the app, library index and pending imports. File sizes are logical byte counts, so they can differ from the space iOS reports.
+
+Use **Remove figures** to clear a single article’s downloaded artwork while keeping its text, captions, links and highlights. The displayed savings compare the saved file with a copy encoded without the images. **Download figures** in the article can retrieve them again if the source is available and the text still matches. PDF diagrams are part of the PDF.
+
 ## Organize your library
 
 **All**, **Papers** and **Articles** filter the shelf. Open **Details** or the ellipsis beside an item to create a collection. Select the same name on other items to group them, including papers and articles together. An item can appear in more than one collection.
@@ -101,6 +113,7 @@ Importing an arXiv ID contacts arXiv for the paper and citation. Other links con
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
 | Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |
+| Archive and storage | [Management screens and file measurements](App/Management.swift), [expiry and restoration](App/Library.swift) |
 | Figures | [Article artwork](App/ArticleArt.swift), [PDF regions](App/PageArt.swift), [gallery and viewer](App/Figures.swift) |
 | Reading | [Reader controls](App/Reader.swift), [PDFKit session and text extraction](App/ReadingSession.swift) |
 | Resume and sharing | [Shared data and URLs](Shared/Bridge.swift), [widget](Widget/FolioWidget.swift), [share receiver](Share/Receiver.swift) |

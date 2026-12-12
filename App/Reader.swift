@@ -14,6 +14,7 @@ struct Reader: View {
     @AppStorage("showFigures") private var figures = true
     @State private var fonts = false
     @State private var jump = false
+    @State private var archiving = false
     @State private var finish = false
     @State private var target = 1.0
     @AppStorage("readingSize") private var size = 19.0
@@ -75,6 +76,10 @@ struct Reader: View {
         .sheet(isPresented: $showMarks) { markList.presentationDragIndicator(.visible) }
         .sheet(isPresented: $fonts) { ScrollView { fontOptions }.presentationDetents([.height(480), .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $jump) { jumpOptions.presentationDetents([.height(230)]).presentationDragIndicator(.visible) }
+        .archivePrompt($archiving) {
+            save()
+            library.archive(paper.id)
+        }
         .confirmationDialog("Move this paper to Finished?", isPresented: $finish, titleVisibility: .visible) {
             Button("Mark as finished") {
                 save()
@@ -100,6 +105,7 @@ struct Reader: View {
                 }
                 Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
                 Button { showMarks = true } label: { Label("Highlights (\(session.marks.count))", systemImage: "highlighter") }
+                Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                 Button { finish = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                 ShareLink(item: library.pdf(paper.id)) { Label("Share original PDF", systemImage: "square.and.arrow.up") }
             } label: { symbol("ellipsis.circle") }.accessibilityLabel("Reading options")
