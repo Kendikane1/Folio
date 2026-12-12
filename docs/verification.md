@@ -1,5 +1,22 @@
 # Verification record
 
+## Build 3 · Articles and collections · 12 December 2026
+
+[Build 3](https://github.com/Kendikane1/Folio/commit/4ad04345a794357032c6b2f18338589f521bc55d) adds offline article snapshots and named collections. The checks cover whether a PDF library can accept a web article, retain both types and return to the article through the same widget link.
+
+| Check | Observation |
+| --- | --- |
+| [Offline fixtures](results/articles-offline.txt) | 77 of 77 checks passed on macOS |
+| [Live imports](results/articles-live.txt) | 84 of 84 checks passed on macOS, including the previous arXiv case and a Hazy Research article |
+| iOS Release build | `Tests/ios.sh` succeeded from a clean source archive of the linked revision and verified both embedded extensions. |
+| Development build | Verified code signatures, App Group membership and device provisioning on the app and both extensions. |
+
+Run the [commands below](#reproduce-the-checks) from the repository root. Both runs use temporary libraries. The offline input includes HTML with a relative link, an unsupported link scheme, figure caption, list, code sample and unrelated page elements. The test reopens an index without the optional article fields, groups a PDF and an article together, checks the saved 43% article position and marked passage, and removes the article without removing the PDF.
+
+The network check passes the URL for [Plato’s Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) through an item provider and the share inbox. It reopens the resulting offline snapshot and checks its title, source, links, reading estimate and minimum counts of five headings and six captions. The post is a live development example. Its markup may change. Passing these assertions does not establish complete extraction or correct mathematical layout on this or other sites.
+
+The tests exercise the share receiver, local storage and widget snapshot logic. They do not automate Safari or place widgets on a physical device. The [Build 2 simulator issue](#simulator-discrepancy) remains open.
+
 ## Build 2 · Focus · 12 December 2026
 
 [Build 2](https://github.com/Kendikane1/Folio/commit/ccae3efdcc09d625fdcfbf99b6a6929e809a10b1) adds an optional layout filter to text mode. It starts enabled. The question is whether the reader can omit likely notes and running text while retaining the main passage.

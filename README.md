@@ -2,11 +2,25 @@
 
 # Folio
 
-An offline research paper reader for iPhone. Save a PDF, read a few paragraphs and put your phone away. The **Continue reading** widget keeps your paper in sight and opens it where you left off.
+Read research papers, articles and blog posts offline on iPhone. Keep a reading list across formats and pick up where you left off from the **Continue reading** widget.
 
-Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. No account, backend or third-party packages are required to read papers.
+Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. Reading requires no account or backend. The HTML parser uses the libxml2 library shipped with the Apple SDK.
 
 [Build and run](#build-and-run) · [Verification record](docs/verification.md) · [Privacy](#privacy)
+
+## Try an article
+
+Tap **+ → Try an article · Plato’s Key → Save link** to read the [Hazy Research post](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key). Or paste an HTTPS article URL. Folio saves the readable text to the device. The sample only downloads when you save the link.
+
+- Hold a paragraph to highlight it. Use the list button to jump to a heading or highlight.
+- Tap **AA** for text size and background. **Original with figures** opens the live page for images, animations and interactive charts.
+- Article widgets track percentage read. The time estimate assumes 220 words per minute.
+
+## Organize your library
+
+**All**, **Papers** and **Articles** filter the shelf. Open **Details** or the ellipsis beside an item to create a collection. Select the same name on other items to group them, including papers and articles together. An item can appear in more than one collection.
+
+Tap a checked name to remove that membership. Empty collections disappear automatically. The widget follows the last active item across the entire library, independent of the current filter.
 
 ## Try a paper
 
@@ -23,15 +37,17 @@ The widget comes in two Home Screen sizes and three Lock Screen styles. iOS cont
 
 ### From Safari or Files
 
-Share an arXiv page, direct PDF link or PDF file to **Save to Folio**. In the library, tap **Import shared papers**. Failed items stay in the inbox for retry. For sites that require sign-in, save the PDF to Files first.
+Share an article, arXiv page, direct PDF link or PDF file to **Save to Folio**. In the library, tap **Import shared items**. Failed items stay in the inbox for retry. For sites that require sign-in, save the PDF to Files first.
 
-### Focus in text mode
+### Focus in PDF text mode
 
 Open **AA → Focus** to switch between a quieter page and the original extraction. Focus starts on. It looks for recurring headers, page numbers, margin stamps and footnotes near the bottom of the page. On a title page with a distinct title and abstract, it also skips the author block. The setting applies across papers and persists between launches.
 
 PDFs rarely label footnotes consistently. Focus can miss a note or hide a caption. Turn it off to check the surrounding text, or return to the original PDF for exact layout. The filter leaves the file and highlights untouched.
 
 ### Reading limits
+
+The article reader works best with public HTML pages containing the article in the initial response. It keeps headings, paragraphs, lists, quotations, code, figure captions and supported HTTPS links. It does not execute page scripts or download image and video assets. Pages requiring JavaScript or a login, complex tables and mathematical notation may import incompletely. For those pages, use the original site or import a PDF. HTML input is limited to 8 MB. Reimporting the same final URL, ignoring its fragment, keeps the first saved snapshot and your position.
 
 Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. There is no OCR.
 
@@ -66,15 +82,16 @@ With a [Personal Team](https://developer.apple.com/help/account/basics/about-you
 
 ## Privacy
 
-Folio stores copies of PDFs, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
+Folio stores PDF copies, extracted article text, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
-Importing an arXiv ID contacts arXiv for the paper and citation. Direct links contact the PDF host. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
+Importing an arXiv ID contacts arXiv for the paper and citation. Other links contact the hosting site and may redirect. Saved URLs can include sensitive query parameters. Check them before sharing. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
 
 ## Code map
 
 | Area | Entry points |
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
+| Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |
 | Reading | [Reader controls](App/Reader.swift), [PDFKit session and text extraction](App/ReadingSession.swift) |
 | Resume and sharing | [Shared data and URLs](Shared/Bridge.swift), [widget](Widget/FolioWidget.swift), [share receiver](Share/Receiver.swift) |
 | Tests | [PDF and library checks](Tests/Checks.swift), [simulator flow](Tests/FolioUITests.swift), [results and limitations](docs/verification.md) |
