@@ -26,8 +26,14 @@ struct Paper: Codable, Identifiable, Equatable {
     var status = Status.queue
     var marks: [Mark] = []
     var textMode = false
+    // Optional additions keep the original PDF library decodable.
+    var source: URL?
+    var minutes: Int?
+    var collections: [String]?
+    var isArticle: Bool { source != nil }
     var bookmark: Bookmark {
-        Bookmark(id: id, title: title, byline: byline, page: min(position.index + 1, count), count: count, queued: status == .queue)
+        Bookmark(id: id, title: title, byline: byline, page: min(position.index + 1, count), count: count, queued: status == .queue,
+                 articleProgress: isArticle ? min(1, max(0, position.textFraction ?? 0)) : nil, minutes: minutes)
     }
 }
 struct Shelf: Codable, Equatable {
@@ -50,6 +56,9 @@ struct Archive {
     let folder: URL
     var index: URL { folder.appendingPathComponent("library.json") }
     func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".pdf") }
+    func file(_ paper: Paper) -> URL {
+        paper.isArticle ? folder.appendingPathComponent(paper.id.uuidString + ".article") : url(paper.id)
+    }
     func load() throws -> Shelf {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: index.path) { return Shelf() }

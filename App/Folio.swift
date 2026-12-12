@@ -19,6 +19,7 @@ struct Root: View {
     @EnvironmentObject var library: Library
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
+    @State private var scope: LibraryScope = .all
     @State private var adding = false
     @State private var choosing = false
     @State private var afterDismiss = false
@@ -29,9 +30,13 @@ struct Root: View {
         ZStack {
             Color.surface(scheme == .dark).ignoresSafeArea()
             if let paper = library.reader {
-                Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
+                if let source = paper.source {
+                    ArticleReader(paper: paper, source: source).id(paper.id)
+                } else {
+                    Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
+                }
             } else {
-                Bookshelf(adding: $adding, details: $details)
+                Bookshelf(adding: $adding, details: $details, scope: $scope)
             }
             if library.busy {
                 Color.black.opacity(0.2).ignoresSafeArea()
@@ -50,6 +55,7 @@ struct Root: View {
                 adding = false
             }) { link in
                 adding = false
+                scope = .all
                 library.add(.remote(link), start: start)
             }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
@@ -57,11 +63,14 @@ struct Root: View {
             PaperInfo(paper: paper).environmentObject(library).presentationDragIndicator(.visible)
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.pdf]) { result in
-            do { library.add(.local(try result.get()), start: start) } catch { library.error = error.localizedDescription }
+            do { scope = .all; library.add(.local(try result.get()), start: start) } catch { library.error = error.localizedDescription }
         }
         .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
+        .onChange(of: library.shelf.collectionNames) { _, names in
+            if case .collection(let name) = scope, !names.contains(name) { scope = .all }
+        }
         .onOpenURL { url in
             afterDismiss = false
             adding = false
@@ -87,16 +96,21 @@ struct Bookshelf: View {
     @Environment(\.colorScheme) var scheme
     @Binding var adding: Bool
     @Binding var details: Paper?
+    @Binding var scope: LibraryScope
     @State private var tab = 0
     @State private var search = ""
     @State private var searching = false
     @State private var discard = false
     @FocusState private var focused: Bool
     private var dark: Bool { scheme == .dark }
-    private var current: Paper? { library.shelf.current }
+    private var subset: Shelf { library.shelf.scoped(scope) }
+    private var current: Paper? { subset.current }
     private var filtered: [Paper] {
-        library.shelf.papers.filter { paper in
-            if !search.isEmpty { return (paper.title + " " + paper.byline).localizedCaseInsensitiveContains(search) }
+        subset.papers.filter { paper in
+            if !search.isEmpty {
+                let fields = [paper.title, paper.byline] + (paper.collections ?? [])
+                return fields.joined(separator: " ").localizedCaseInsensitiveContains(search)
+            }
             if tab == 1 { return paper.status == .finished }
             if tab == 2 { return !paper.marks.isEmpty }
             return paper.status != .finished && paper.id != current?.id
@@ -108,8 +122,8 @@ struct Bookshelf: View {
                 header
                 if library.pending > 0 {
                     HStack {
-                        Button { library.receive() } label: {
-                            Label("Import shared papers (\(library.pending))", systemImage: "tray.and.arrow.down.fill")
+                        Button { scope = .all; tab = 0; library.receive() } label: {
+                            Label("Import shared items (\(library.pending))", systemImage: "tray.and.arrow.down.fill")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         Button { discard = true } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
@@ -121,11 +135,13 @@ struct Bookshelf: View {
                 }
                 if library.shelf.papers.isEmpty { welcome }
                 else {
+                    LibraryScopes(shelf: library.shelf, scope: $scope)
+                        .padding(.vertical, -8)
                     if searching {
-                        TextField("Title or author", text: $search).textFieldStyle(.plain).focused($focused)
+                        TextField("Title, author or collection", text: $search).textFieldStyle(.plain).focused($focused)
                             .padding(13).background(.quaternary, in: .rect(cornerRadius: 14))
                     }
-                    if search.isEmpty, let current { hero(current) }
+                    if search.isEmpty, tab == 0, let current { hero(current) }
                     if search.isEmpty {
                         Picker("Collection", selection: $tab) {
                             Text("Library").tag(0)
@@ -150,12 +166,12 @@ struct Bookshelf: View {
                     focused = searching
                 } label: {
                     Image(systemName: searching ? "xmark" : "magnifyingglass").font(.title3).frame(width: 44, height: 44)
-                }.accessibilityLabel(searching ? "Close search" : "Search papers")
+                }.accessibilityLabel(searching ? "Close search" : "Search library")
             }
             Button { adding = true } label: {
                 Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 45, height: 45)
                     .foregroundStyle(Color.surface(dark)).background(Color.accent(dark), in: Circle())
-            }.accessibilityLabel("Add paper")
+            }.accessibilityLabel("Add to library")
         }
     }
     private var welcome: some View {
@@ -165,11 +181,11 @@ struct Bookshelf: View {
                 Text("A few pages\nat a time.").font(.system(size: 37, weight: .medium, design: .serif))
                     .foregroundStyle(Color.paper).fixedSize(horizontal: false, vertical: true)
                 Button { adding = true } label: {
-                    Label("Add your first paper", systemImage: "plus").font(.subheadline.weight(.semibold))
+                    Label("Add your first read", systemImage: "plus").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18).padding(.vertical, 14).foregroundStyle(Color.spruce).background(Color.paper, in: Capsule())
                 }.padding(.top, 18)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(25).background { CoverBackground() }.clipShape(.rect(cornerRadius: 26))
-            Label("Save a PDF or paste an arXiv link. Your papers stay on this device.", systemImage: "doc.badge.plus")
+            Label("Save a PDF, arXiv paper or web article to read offline.", systemImage: "doc.badge.plus")
             Label("Add Folio to your Home Screen or Lock Screen to resume with a tap.", systemImage: "square.grid.2x2")
         }.font(.body).foregroundStyle(Color.ink(dark).opacity(0.78)).lineSpacing(3)
     }
@@ -177,7 +193,7 @@ struct Bookshelf: View {
         VStack(spacing: 0) {
             Button { library.open(paper.id) } label: {
                 Cover(item: paper.bookmark).padding(22).background { CoverBackground() }.clipShape(.rect(cornerRadius: 24))
-            }.accessibilityHint("Open paper").accessibilityIdentifier("currentPaper")
+            }.accessibilityHint("Open reader").accessibilityIdentifier("currentPaper")
             HStack {
                 Label("Saved offline", systemImage: "checkmark.circle").font(.caption)
                 Spacer()
@@ -188,8 +204,12 @@ struct Bookshelf: View {
         }.padding(.bottom, -16)
     }
     @ViewBuilder private var rows: some View {
-        if filtered.isEmpty {
-            Text(!search.isEmpty ? "No matching papers." : ["Your next paper will appear here.", "Mark a paper as finished in the reader.", "Select text in a PDF and tap the highlighter to save a passage."][tab])
+        if subset.papers.isEmpty && search.isEmpty {
+            ContentUnavailableView(scope == .articles ? "No articles yet" : "No papers yet",
+                                   systemImage: scope == .articles ? "newspaper" : "doc.text",
+                                   description: Text(scope == .articles ? "Tap + to save an article or blog link." : "Tap + to save a PDF or arXiv paper."))
+        } else if filtered.isEmpty {
+            Text(!search.isEmpty ? "No matches in this group." : ["Your next read will appear here.", "Finished items will appear here.", "Highlight PDF text or hold an article paragraph to save it here."][tab])
                 .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 18).frame(maxWidth: .infinity)
         } else {
             LazyVStack(alignment: .leading, spacing: 18) {
@@ -203,7 +223,7 @@ struct Bookshelf: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(mark.text).font(.system(.body, design: .serif)).lineLimit(4)
-                                    Text("Page \(mark.index + 1)").font(.caption).foregroundStyle(.secondary)
+                                    Text(paper.isArticle ? "Passage \(mark.index + 1)" : "Page \(mark.index + 1)").font(.caption).foregroundStyle(.secondary)
                                 }.padding(.leading, 12).overlay(alignment: .leading) { Color.saffron.frame(width: 3) }
                             }
                         }
@@ -229,6 +249,10 @@ struct Bookshelf: View {
         }
     }
     private func status(_ p: Paper) -> String {
+        if p.isArticle {
+            if p.status == .finished { return "Article · Finished" }
+            return "Article · " + p.bookmark.compactProgress
+        }
         switch p.status {
         case .reading: return "Page \(p.position.index + 1) of \(p.count)"
         case .finished: return "Finished"
@@ -244,7 +268,10 @@ struct MiniCover: View {
         ZStack(alignment: .topLeading) {
             choices[Int(paper.hash.utf8.first ?? 0) % choices.count]
             Leaves().offset(x: 8, y: 18)
-            Text(String(paper.title.prefix(1))).font(.system(size: 26, design: .serif)).foregroundStyle(Color.paper).padding(8)
+            Group {
+                if paper.isArticle { Image(systemName: "newspaper").font(.title2) }
+                else { Text(String(paper.title.prefix(1))).font(.system(size: 26, design: .serif)) }
+            }.foregroundStyle(Color.paper).padding(8)
         }.frame(width: 56, height: 76).clipShape(.rect(cornerRadius: 6)).accessibilityHidden(true)
     }
 }

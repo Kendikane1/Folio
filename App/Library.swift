@@ -24,6 +24,7 @@ final class Library: ObservableObject {
             publish()
         } catch { self.error = error.localizedDescription }
     }
+    func file(_ paper: Paper) -> URL { disk.file(paper) }
     func pdf(_ id: UUID) -> URL { disk.url(id) }
     func paper(_ id: UUID) -> Paper? { shelf.papers.first { $0.id == id } }
     private func publish() {
@@ -62,20 +63,20 @@ final class Library: ObservableObject {
         else { reader = nil }
     }
     func open(_ id: UUID) {
-        guard paper(id) != nil else { error = "This paper is no longer in your library."; return }
+        guard paper(id) != nil else { error = "This item is no longer in your library."; return }
         if reader?.id == id { return }
         if commit({ $0.open(id) }) { reader = paper(id) }
     }
     func remove(_ id: UUID) {
-        guard paper(id) != nil, commit({ $0.papers.removeAll { $0.id == id } }) else { return }
-        do { try FileManager.default.removeItem(at: pdf(id)) } catch { self.error = error.localizedDescription }
+        guard let existing = paper(id), commit({ $0.papers.removeAll { $0.id == id } }) else { return }
+        do { try FileManager.default.removeItem(at: file(existing)) } catch { self.error = error.localizedDescription }
     }
     func store(_ result: (Paper, Data)) throws -> Paper {
         let (paper, data) = result
         guard writable else { throw ImportIssue.storage }
         if let copy = shelf.papers.first(where: { $0.hash == paper.hash }) {
             // Restore an offline file without resetting the reader or its highlights.
-            let existing = pdf(copy.id)
+            let existing = file(copy)
             if !FileManager.default.fileExists(atPath: existing.path) {
                 try data.write(to: existing, options: .atomic)
             }
@@ -89,7 +90,7 @@ final class Library: ObservableObject {
             }
             return self.paper(copy.id) ?? copy
         }
-        let path = pdf(paper.id)
+        let path = file(paper)
         try data.write(to: path, options: [.atomic])
         guard commit({ $0.papers.insert(paper, at: 0) }) else {
             try? FileManager.default.removeItem(at: path)

@@ -7,7 +7,19 @@ struct Bookmark: Codable, Equatable {
     var page: Int
     var count: Int
     var queued: Bool
-    var fraction: Double { Double(page) / Double(max(count, 1)) }
+    var articleProgress: Double?
+    var minutes: Int?
+    var fraction: Double { articleProgress ?? Double(page) / Double(max(count, 1)) }
+    var percent: String { fraction.formatted(.percent.precision(.fractionLength(0))) }
+    var summary: String {
+        if articleProgress == 1 && !queued { return "End of article" }
+        if let minutes { return queued ? "\(minutes) min read" : "\(max(1, Int(ceil((1 - fraction) * Double(minutes))))) min left" }
+        return queued ? "\(count) pages" : "Page \(page) of \(count)"
+    }
+    var compactProgress: String {
+        if articleProgress != nil { return queued ? summary : percent + " read" }
+        return queued ? "Start reading" : summary
+    }
     static let example = Bookmark(id: UUID(), title: "Attention Is All You Need", byline: "Vaswani et al. · 2017", page: 6, count: 15, queued: false)
 }
 
@@ -39,13 +51,14 @@ enum Bridge {
 }
 
 enum ImportIssue: LocalizedError {
-    case invalidLink, invalidPDF, locked, tooLarge, server(Int), group, storage
+    case article, invalidLink, invalidPDF, locked, tooLarge, server(Int), group, storage
     var errorDescription: String? {
         switch self {
-        case .invalidLink: return "Use an arXiv link, an arXiv ID or a direct HTTPS link to a PDF."
+        case .article: return "Folio couldn’t find readable article text. Try a public article URL or save the page as a PDF."
+        case .invalidLink: return "Paste an HTTPS article or PDF link, or an arXiv ID."
         case .invalidPDF: return "This isn’t a readable PDF. If the site requires a login, save the PDF to Files and import it from there."
         case .locked: return "This PDF is password protected. Import an unlocked copy."
-        case .tooLarge: return "This file exceeds the 100 MB import limit."
+        case .tooLarge: return "The import limit is 100 MB for a PDF and 8 MB for a web page."
         case .server(let code): return "The site returned error \(code). Check the link or import a saved copy."
         case .group: return "Shared storage is unavailable. Check the App Group configuration in Xcode."
         case .storage: return "Folio couldn’t read the library. Existing files have been preserved."

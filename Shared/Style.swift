@@ -58,14 +58,14 @@ struct Cover: View {
                 Text(item.title).font(.system(compact ? .title3 : .title, design: .serif, weight: .medium))
                     .lineLimit(compact ? 2 : 4).minimumScaleFactor(0.84).multilineTextAlignment(.leading)
                 if !compact {
-                    Text(item.byline).font(.subheadline).lineLimit(1).foregroundStyle(Color.foam)
+                    Text(item.byline).font(.subheadline).lineLimit(item.minutes == nil ? 1 : 2).foregroundStyle(Color.foam)
                 }
             }.padding(.trailing, compact ? 4 : 22)
             if compact { Spacer(minLength: 0) }
             VStack(spacing: 8) {
                 if !item.queued { ProgressRule(value: item.fraction) }
                 HStack {
-                    Text(item.queued ? "\(item.count) pages" : "Page \(item.page) of \(item.count)")
+                    Text(item.summary)
                     Spacer()
                     Text(item.queued ? "Start reading" : item.fraction.formatted(.percent.precision(.fractionLength(0))))
                 }.font(.system(.caption, design: .rounded, weight: .semibold)).monospacedDigit()

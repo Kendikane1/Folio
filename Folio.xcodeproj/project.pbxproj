@@ -31,6 +31,9 @@
 		DB2B43F28102BE20FA9138E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6360557891FDA5D11B733294 /* Assets.xcassets */; };
 		E02F8D86D19C1D5E82897881 /* FolioWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B80899754F261ACA83FC42D /* FolioWidget.swift */; };
 		ECFD9426CA271A3830594E81 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A830AC505C47C2B6ACFA098 /* Import.swift */; };
+		A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA02 /* Collections.swift */; };
+		A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */; };
+		A09413FDC9AE780BFA309A90 /* Article.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA00 /* Article.swift */; };
 		F146C93BA6F02F687581E1D0 /* SimulatorFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590034BA3012CE3ECD317D18 /* SimulatorFixture.swift */; };
 /* End PBXBuildFile section */
 
@@ -92,6 +95,9 @@
 		8D1D102F27B5E2E473F03056 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		989FD208A1C57589A84CDC11 /* Folio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Folio.swift; sourceTree = "<group>"; };
 		9A830AC505C47C2B6ACFA098 /* Import.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Import.swift; sourceTree = "<group>"; };
+		5C590ABEE9D5FB45679CBA02 /* Collections.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
+		5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArticleReader.swift; sourceTree = "<group>"; };
+		5C590ABEE9D5FB45679CBA00 /* Article.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Article.swift; sourceTree = "<group>"; };
 		9EE9A4A6BD45EDBB98C56A5C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B54A301AC122E099B7FEF2E0 /* Bridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
 		B6A5B9C6E6AE4488D9080116 /* FolioUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FolioUITests.swift; sourceTree = "<group>"; };
@@ -228,6 +234,9 @@
 				6360557891FDA5D11B733294 /* Assets.xcassets */,
 				989FD208A1C57589A84CDC11 /* Folio.swift */,
 				9A830AC505C47C2B6ACFA098 /* Import.swift */,
+				5C590ABEE9D5FB45679CBA02 /* Collections.swift */,
+				5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */,
+				5C590ABEE9D5FB45679CBA00 /* Article.swift */,
 				F2C05C18E0F8746A556922EC /* Info.plist */,
 				C44E481FAAD4EFAB51D485C8 /* Library.swift */,
 				8D1D102F27B5E2E473F03056 /* Models.swift */,
@@ -432,6 +441,9 @@
 				04F0A7610883ECA4D7E18F31 /* Folio.swift in Sources */,
 				519AAA9C0C5ACA5B368EAC3F /* Models.swift in Sources */,
 				ECFD9426CA271A3830594E81 /* Import.swift in Sources */,
+				A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */,
+				A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */,
+				A09413FDC9AE780BFA309A90 /* Article.swift in Sources */,
 				8D38436C7C4B946283280E69 /* Sheets.swift in Sources */,
 				978E6A12E72E2D6850A680D6 /* Bridge.swift in Sources */,
 				0518032CB8BAF0A14EAC45E7 /* Style.swift in Sources */,
@@ -469,7 +481,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -493,7 +505,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -515,7 +527,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -539,7 +551,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -564,7 +576,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -741,7 +753,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";

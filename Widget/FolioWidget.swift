@@ -25,14 +25,14 @@ struct WidgetContent: View {
                 case .accessoryRectangular:
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.headline).lineLimit(2)
-                        Label(item.queued ? "Start reading" : "Page \(item.page) of \(item.count)", systemImage: "bookmark.fill").font(.caption)
+                        Label(item.compactProgress, systemImage: "bookmark.fill").font(.caption)
                     }.frame(maxWidth: .infinity, alignment: .leading).privacySensitive()
                 case .accessoryInline:
-                    Label(item.queued ? item.title : "p. \(item.page) · \(item.title)", systemImage: "book").privacySensitive()
+                    Label(item.queued ? item.title : (item.articleProgress == nil ? "p. \(item.page)" : item.percent) + " · " + item.title, systemImage: "book").privacySensitive()
                 case .accessoryCircular:
                     Gauge(value: item.queued ? 0 : item.fraction) {
                         Image(systemName: "book.closed")
-                    } currentValueLabel: { Text(item.queued ? "→" : "\(item.page)") }
+                    } currentValueLabel: { Text(item.queued ? "→" : (item.articleProgress == nil ? "\(item.page)" : item.percent)) }
                     .gaugeStyle(.accessoryCircular)
                 case .systemSmall:
                     VStack(alignment: .leading, spacing: 7) {
@@ -40,7 +40,7 @@ struct WidgetContent: View {
                         Text(item.title).font(.system(.headline, design: .serif)).lineLimit(3).minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
                         if !item.queued { ProgressRule(value: item.fraction) }
-                        Text(item.queued ? "Start reading" : "Page \(item.page) of \(item.count)").font(.caption2.weight(.semibold))
+                        Text(item.compactProgress).font(.caption2.weight(.semibold))
                     }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Color.paper)
                 default: Cover(item: item, compact: true)
                 }
@@ -51,7 +51,7 @@ struct WidgetContent: View {
                 default:
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Folio", systemImage: "book.closed").font(.system(.title2, design: .serif))
-                        Text("Choose a paper to read").font(.subheadline)
+                        Text("Choose something to read").font(.subheadline)
                     }.foregroundStyle(Color.paper)
                 }
             }
@@ -65,7 +65,7 @@ struct FolioWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Bridge.widgetKind, provider: ReadingProvider()) { WidgetContent(item: $0.item) }
             .configurationDisplayName("Continue reading")
-            .description("Pick up your paper where you left off.")
+            .description("Continue a paper or article where you left off.")
             #if os(iOS)
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
             #else

@@ -11,12 +11,12 @@ struct AddPaper: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 17) {
                 HStack {
-                    Text("Add a paper").font(.system(.title, design: .serif, weight: .medium))
+                    Text("Add to Folio").font(.system(.title, design: .serif, weight: .medium))
                     Spacer()
                     Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
                         .buttonStyle(.plain).accessibilityLabel("Cancel")
                 }
-                TextField("arXiv ID or PDF link", text: $input)
+                TextField("Article link, PDF link or arXiv ID", text: $input)
                     .textFieldStyle(.plain)
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -25,6 +25,11 @@ struct AddPaper: View {
                     .onSubmit { if let link { add(link) } }
                 if link == nil && !input.isEmpty {
                     Text(ImportIssue.invalidLink.localizedDescription).font(.caption).foregroundStyle(.secondary)
+                }
+                if input.isEmpty {
+                    Button { input = "https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key" } label: {
+                        Label("Try an article · Plato’s Key", systemImage: "newspaper").font(.subheadline)
+                    }.buttonStyle(.plain)
                 }
                 Toggle("Open after saving", isOn: $start).toggleStyle(.switch)
                 Button { if let link { add(link) } } label: {
@@ -49,7 +54,7 @@ struct PaperInfo: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Kicker("\(paper.count) pages · PDF")
+                    Kicker(paper.isArticle ? "Article · \(paper.minutes ?? 1) min read" : "\(paper.count) pages · PDF")
                     Spacer()
                     Button("Done") { dismiss() }
                 }
@@ -69,6 +74,9 @@ struct PaperInfo: View {
                 if let id = paper.arxiv, let url = URL(string: "https://arxiv.org/abs/" + id) {
                     Link("View on arXiv ↗", destination: url)
                 }
+                if let url = paper.source { Link("Open original article ↗", destination: url) }
+                Divider()
+                CollectionChoices(id: paper.id)
                 Divider()
                 if !editing {
                     Button { title = paper.title; editing = true } label: { Label("Rename", systemImage: "pencil") }
@@ -82,11 +90,15 @@ struct PaperInfo: View {
                 } label: {
                     Label(paper.status == .finished ? "Read again from the start" : "Mark as finished", systemImage: "checkmark.circle")
                 }
-                ShareLink(item: library.pdf(paper.id)) { Label("Share original PDF", systemImage: "square.and.arrow.up") }
+                if let url = paper.source {
+                    ShareLink(item: url) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                } else {
+                    ShareLink(item: library.pdf(paper.id)) { Label("Share original PDF", systemImage: "square.and.arrow.up") }
+                }
                 Button(role: .destructive) { deleting = true } label: { Label("Remove from Folio", systemImage: "trash") }
             }.padding(24)
-        }.confirmationDialog("Remove this paper and its highlights from Folio?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Remove paper", role: .destructive) { library.remove(paper.id); dismiss() }
+        }.confirmationDialog("Remove this item and its highlights from Folio?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Remove item", role: .destructive) { library.remove(paper.id); dismiss() }
             Button("Cancel", role: .cancel) {}
         }
     }

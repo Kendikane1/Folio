@@ -1,0 +1,210 @@
+import SwiftUI
+
+struct ArticleReader: View {
+    @EnvironmentObject private var library: Library
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+    let paper: Paper
+    let source: URL
+    @AppStorage("readingSize") private var size = 19.0
+    @AppStorage("readingTheme") private var theme = 0
+    @State private var blocks: [Article.Block] = []
+    @State private var fraction = 0.0
+    @State private var ready = false
+    @State private var appearance = false
+    @State private var failed = false
+    @State private var finishing = false
+    @State private var jump: Int?
+    private var dark: Bool { theme == 0 ? scheme == .dark : theme == 2 }
+    private var ink: Color { .ink(dark) }
+    private var background: Color {
+        theme == 1 ? Color(red: 0.96, green: 0.90, blue: 0.78) : .surface(dark)
+    }
+    private var marks: [Mark] { library.paper(paper.id)?.marks ?? [] }
+    private var percent: String { fraction.formatted(.percent.precision(.fractionLength(0))) }
+    private var remaining: Int { max(1, Int(ceil(Double(paper.minutes ?? 1) * (1 - fraction)))) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel("Library")
+                Text(source.host ?? "Article").font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
+                Menu {
+                    Link(destination: source) { Label("Open original", systemImage: "safari") }
+                    ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                    Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
+                } label: { icon("ellipsis.circle") }.accessibilityLabel("Reading options")
+            }.padding(.horizontal, 10)
+            Divider()
+            if failed {
+                ContentUnavailableView {
+                    Label("Article unavailable", systemImage: "newspaper")
+                } description: { Text("The offline copy couldn’t be read.") }
+                actions: { Link("Open original", destination: source) }
+            } else if blocks.isEmpty {
+                Spacer()
+                ProgressView()
+                Spacer()
+            } else {
+                readingSurface
+            }
+            ProgressView(value: fraction).tint(ink)
+            HStack {
+                Menu {
+                    Button("Beginning") { jump = -1 }
+                    ForEach(blocks.indices.filter { blocks[$0].kind == .heading }, id: \.self) { i in
+                        Button(blocks[i].text) { jump = i }
+                    }
+                    if !marks.isEmpty {
+                        Section("Highlights") {
+                            ForEach(marks) { mark in
+                                Button(String(mark.text.prefix(60))) { jump = mark.index }
+                            }
+                        }
+                    }
+                } label: { icon("list.bullet") }.accessibilityLabel("Sections and highlights")
+                Spacer()
+                Text(fraction >= 0.999 ? "End of article" : "\(percent) · \(remaining) min left")
+                    .font(.subheadline.weight(.medium)).monospacedDigit()
+                Spacer()
+                Button { appearance = true } label: { icon("textformat.size") }.accessibilityLabel("Appearance")
+            }.padding(.horizontal, 14)
+        }
+        .foregroundStyle(ink).tint(Color.accent(dark)).background(background.ignoresSafeArea())
+        .task {
+            let path = library.file(paper)
+            do {
+                let article = try await Task.detached(priority: .userInitiated) {
+                    try JSONDecoder().decode(Article.self, from: Data(contentsOf: path))
+                }.value
+                guard !article.blocks.isEmpty else { throw ImportIssue.article }
+                fraction = paper.position.textFraction ?? 0
+                blocks = article.blocks
+            } catch { failed = true }
+        }
+        .onChange(of: phase) { _, state in if state != .active { save() } }
+        .onDisappear { save() }
+        .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if phase == .active { save() }
+        }
+        .sheet(isPresented: $appearance) {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Text("Reading style").font(.system(.title2, design: .serif))
+                    Spacer()
+                    Button("Done") { appearance = false }
+                }
+                HStack { Text("A").font(.caption); Slider(value: $size, in: 15...30, step: 1); Text("A").font(.title) }
+                Picker("Background", selection: $theme) {
+                    Text("System").tag(0)
+                    Text("Sepia").tag(1)
+                    Text("Night").tag(2)
+                }.pickerStyle(.segmented)
+                Text("Hold a paragraph to highlight it. Open the original for images, video and interactive figures.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.padding(24).presentationDetents([.height(290), .large]).presentationDragIndicator(.visible)
+        }
+        .confirmationDialog("Move this article to Finished?", isPresented: $finishing, titleVisibility: .visible) {
+            Button("Mark as finished") { finish() }
+        }
+    }
+
+    private var readingSurface: some View {
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 19) {
+                        Kicker("Article · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
+                        Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
+                        Text(paper.byline).font(.subheadline).foregroundStyle(.secondary)
+                        Link(destination: source) { Label("Original with figures", systemImage: "arrow.up.right.square") }
+                            .font(.footnote.weight(.medium))
+                        Divider()
+                        ForEach(blocks.indices, id: \.self) { i in
+                            paragraph(i).id(i)
+                        }
+                        Divider()
+                        Button { finish() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
+                            .buttonStyle(.borderedProminent).padding(.vertical, 10)
+                    }.frame(maxWidth: 660, alignment: .leading).padding(24).frame(maxWidth: .infinity)
+                    .onGeometryChange(for: Double.self) { frame in
+                        let distance = max(1, frame.size.height - viewport.size.height)
+                        return min(1, max(0, -frame.frame(in: .scrollView).minY / distance))
+                    } action: { value in
+                        if ready && value.isFinite { fraction = value }
+                    }.id("ArticleBody")
+                }.task {
+                    await Task.yield()
+                    ready = true
+                    if paper.position.textFraction == nil && paper.position.index > 0 {
+                        proxy.scrollTo(paper.position.index, anchor: .top)
+                    } else if fraction > 0 {
+                        proxy.scrollTo("ArticleBody", anchor: UnitPoint(x: 0.5, y: fraction))
+                    }
+                }.onChange(of: jump) { _, target in
+                    if let target { proxy.scrollTo(target, anchor: .top); jump = nil }
+                }
+            }
+        }
+    }
+
+    private func paragraph(_ i: Int) -> some View {
+        let block = blocks[i]
+        let marked = marks.contains { $0.index == i }
+        let heading = block.kind == .heading
+        let caption = block.kind == .caption
+        let code = block.kind == .code
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if block.kind == .list { Text("•").foregroundStyle(.secondary) }
+            Text(block.attributed)
+                .font(.system(size: size * (heading ? 1.24 : caption || code ? 0.82 : 1),
+                              weight: heading ? .semibold : .regular, design: code ? .monospaced : .serif))
+                .italic(block.kind == .quote).lineSpacing(size * 0.31)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(ink.opacity(caption ? 0.72 : 1))
+                .accessibilityAddTraits(heading ? .isHeader : [])
+        }
+        .padding(.leading, block.kind == .quote ? 14 : 0)
+        .padding(.top, heading ? 10 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(marked ? Color.saffron.opacity(0.32) : .clear, in: .rect(cornerRadius: 5))
+        .overlay(alignment: .leading) { if block.kind == .quote { Color.saffron.frame(width: 3) } }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                library.update(paper.id) { item in
+                    if marked { item.marks.removeAll { $0.index == i } }
+                    else { item.marks.insert(Mark(text: block.text, index: i, rects: []), at: 0) }
+                }
+            } label: { Label(marked ? "Remove highlight" : "Highlight paragraph", systemImage: "highlighter") }
+            ShareLink(item: block.text) { Label("Share passage", systemImage: "square.and.arrow.up") }
+        }
+    }
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+    private func save() {
+        guard ready, library.paper(paper.id)?.position.textFraction != fraction else { return }
+        library.commit { $0.save(paper.id, Position(textFraction: fraction), text: true) }
+    }
+    private func finish() {
+        save()
+        library.update(paper.id) { $0.status = .finished }
+        library.reader = nil
+    }
+}
+
+extension Article.Block {
+    var attributed: AttributedString {
+        var result = AttributedString(text)
+        var start = result.startIndex
+        for ref in links {
+            if let range = result[start...].range(of: ref.text) {
+                result[range].link = ref.destination
+                start = range.upperBound
+            }
+        }
+        return result
+    }
+}

@@ -7,12 +7,13 @@ private final class DownloadGuard: NSObject, URLSessionDownloadDelegate, @unchec
     init(_ limit: Int) { self.limit = limit }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(request.url?.scheme == "https" ? request : nil)
+        completionHandler(request.url?.scheme == "https" && request.url?.user == nil && request.url?.password == nil ? request : nil)
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if max(totalBytesWritten, totalBytesExpectedToWrite) > limit {
+        let html = ["text/html", "application/xhtml+xml"].contains(downloadTask.response?.mimeType ?? "")
+        if max(totalBytesWritten, totalBytesExpectedToWrite) > (html ? min(limit, Article.maxBytes) : limit) {
             downloadTask.taskDescription = "limit"
             downloadTask.cancel()
         }
@@ -60,7 +61,15 @@ enum Intake {
             return try Self.inspect(Transfer.read(url), fallback: UUID(uuidString: name) == nil ? name : "Imported paper")
         case .remote(let link):
             async let metadata = Self.citation(link.abstractURL)
-            let data = try await Self.fetch(link.pdf, pdf: true)
+            let (data, response) = try await Self.download(link.pdf, pdf: true)
+            let isPDF = data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil
+            if !isPDF {
+                guard link.arxiv == nil else { throw ImportIssue.invalidPDF }
+                guard ["text/html", "application/xhtml+xml"].contains(response.mimeType ?? "") else {
+                    throw ImportIssue.invalidPDF
+                }
+                return try Article.extract(data, url: response.url ?? link.pdf)
+            }
             let info = await metadata
             try Task.checkCancellation()
             return try Self.inspect(data, fallback: link.pdf.deletingPathExtension().lastPathComponent, citation: info, id: link.arxiv)
@@ -71,6 +80,11 @@ enum Intake {
         return Citation(html)
     }
     static func fetch(_ url: URL, pdf: Bool) async throws -> Data {
+        let result = try await download(url, pdf: pdf)
+        if pdf && result.0.prefix(1024).range(of: Data("%PDF-".utf8)) == nil { throw ImportIssue.invalidPDF }
+        return result.0
+    }
+    private static func download(_ url: URL, pdf: Bool) async throws -> (Data, HTTPURLResponse) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = pdf ? 90 : 10
         config.httpShouldSetCookies = false
@@ -86,7 +100,7 @@ enum Intake {
             throw ImportIssue.server((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         guard (try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= guardrail.limit else { throw ImportIssue.tooLarge }
-        return pdf ? try Transfer.read(temp) : try Data(contentsOf: temp)
+        return (try Data(contentsOf: temp, options: .mappedIfSafe), http)
     }
     static func inspect(_ data: Data, fallback: String, citation: Citation? = nil, id: String? = nil) throws -> (Paper, Data) {
         guard let pdf = PDFDocument(data: data) else { throw ImportIssue.invalidPDF }

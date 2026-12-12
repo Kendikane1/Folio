@@ -1,0 +1,177 @@
+import Foundation
+import CryptoKit
+import libxml2
+
+/// An offline snapshot. Never load the source HTML in a web view.
+struct Article: Codable {
+    static let maxBytes = 8_000_000
+    struct Block: Codable {
+        enum Kind: String, Codable { case paragraph, heading, quote, list, code, caption }
+        var kind: Kind
+        var text: String
+        var links: [Reference]
+    }
+    struct Reference: Codable {
+        var text: String
+        var destination: URL
+    }
+    var blocks: [Block]
+
+    static func extract(_ data: Data, url: URL) throws -> (Paper, Data) {
+        guard (1...maxBytes).contains(data.count), url.scheme == "https", let host = url.host,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw ImportIssue.article }
+        parts.fragment = nil
+        let source = parts.url ?? url
+        let options = HTML_PARSE_RECOVER.rawValue | HTML_PARSE_NONET.rawValue |
+                      HTML_PARSE_NOERROR.rawValue | HTML_PARSE_NOWARNING.rawValue
+        let doc = data.withUnsafeBytes { bytes in
+            htmlReadMemory(bytes.baseAddress?.assumingMemoryBound(to: CChar.self), Int32(data.count),
+                           nil, "UTF-8", Int32(options))
+        }
+        guard let doc else { throw ImportIssue.article }
+        defer { xmlFreeDoc(doc) }
+        guard let root = xmlDocGetRootElement(doc) else { throw ImportIssue.article }
+        let parser = ArticleParser(source: source)
+        try parser.scan(root)
+        let body = try parser.read()
+        let words = body.blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let title = [parser.heading, parser.social, parser.title, site].first { !$0.isEmpty } ?? site
+        let byline = parser.author.isEmpty ? site : "\(parser.author.prefix(160)) · \(site)"
+        let key = "article:" + Data(SHA256.hash(data: Data(source.absoluteString.utf8))).base64EncodedString()
+        var paper = Paper(title: String(title.prefix(500)), byline: byline, hash: key, count: body.blocks.count)
+        paper.source = source
+        paper.minutes = max(1, (words + 219) / 220)
+        return (paper, try JSONEncoder().encode(body))
+    }
+}
+
+private final class ArticleParser {
+    typealias Node = xmlNodePtr
+    let source: URL
+    var heading = "", social = "", title = "", author = ""
+    var body: Node?, main: Node?, content: Node?
+    var articles: [Node] = []
+    var nodes = 0
+    var blocks: [Article.Block] = []
+    private let skip: Set<String> = ["script","style","noscript","template","svg","canvas","nav","aside",
+        "footer","form","button","input","textarea","select","iframe","audio","video","object","embed","dialog"]
+    private let noise = try! NSRegularExpression(pattern:
+        #"(?i)(?:^|[ _-])(comments?|related|sidebar|newsletter|subscribe|share|sharing|social|footer|cookie|advertisement|promo|breadcrumb|navigation|anim-stage|anim-bar|eq-narrow)(?:$|[ _-])"#)
+
+    init(source: URL) { self.source = source }
+
+    func name(_ node: Node) -> String { String(cString: node.pointee.name) }
+    func prop(_ node: Node, _ key: String) -> String? {
+        guard let value = xmlGetProp(node, key) else { return nil }
+        defer { xmlFree(value) }
+        return String(cString: value)
+    }
+    func ignored(_ node: Node) -> Bool {
+        if skip.contains(name(node)) || prop(node, "hidden") != nil || prop(node, "aria-hidden") == "true" { return true }
+        let labels = [prop(node, "class"), prop(node, "id"), prop(node, "role")].compactMap { $0 }.joined(separator: " ")
+        return noise.firstMatch(in: labels, range: NSRange(labels.startIndex..., in: labels)) != nil
+    }
+    func children(_ node: Node, _ visit: (Node) throws -> Void) rethrows {
+        var child = node.pointee.children
+        while let current = child {
+            try visit(current)
+            child = current.pointee.next
+        }
+    }
+    func plain(_ node: Node) -> String {
+        guard let text = xmlNodeGetContent(node) else { return "" }
+        defer { xmlFree(text) }
+        return String(cString: text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    func scan(_ node: Node) throws {
+        guard node.pointee.type == XML_ELEMENT_NODE, !ignored(node) else { return }
+        nodes += 1
+        guard nodes < 80_000 else { throw ImportIssue.article }
+        if nodes % 256 == 0 { try Task.checkCancellation() }
+        switch name(node) {
+        case "body": body = node
+        case "article": if articles.count < 12 { articles.append(node) }
+        case "main": main = node
+        case "h1": if heading.isEmpty { heading = plain(node) }
+        case "title": if title.isEmpty { title = plain(node) }
+        case "meta":
+            let key = prop(node, "property") ?? prop(node, "name")
+            let value = prop(node, "content")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if key == "og:title" { social = value }
+            if key == "author" { author = value }
+        default:
+            if prop(node, "role") == "main" { main = node }
+            if prop(node, "itemprop") == "articleBody" { content = node }
+            if prop(node, "rel") == "author" && author.isEmpty { author = plain(node) }
+        }
+        try children(node, scan)
+    }
+    func read() throws -> Article {
+        guard let root = content ?? articles.max(by: { plain($0).count < plain($1).count }) ?? main ?? body else {
+            throw ImportIssue.article
+        }
+        try collect(root)
+        if let i = blocks.firstIndex(where: { $0.kind == .heading && $0.text == heading }), i < 4 {
+            blocks.removeFirst(i + 1)
+        }
+        if let first = blocks.first, first.text.count < 160, first.links.count > 1,
+           first.text.replacingOccurrences(of: ", ", with: "") == first.links.map(\.text).joined() {
+            if author.isEmpty { author = first.text }
+            blocks.removeFirst()
+        }
+        if let first = blocks.first, !author.isEmpty && first.text == author { blocks.removeFirst() }
+        let prose = blocks.filter { [.paragraph, .quote, .list].contains($0.kind) }
+        guard prose.reduce(0, { $0 + $1.text.count }) >= 120, blocks.count <= 2500 else { throw ImportIssue.article }
+        return Article(blocks: blocks)
+    }
+    func collect(_ node: Node) throws {
+        guard node.pointee.type == XML_ELEMENT_NODE, !ignored(node) else { return }
+        try Task.checkCancellation()
+        let kind: Article.Block.Kind
+        switch name(node) {
+        case "h1","h2","h3","h4","h5","h6": kind = .heading
+        case "p": kind = .paragraph
+        case "li": kind = .list
+        case "pre": kind = .code
+        case "blockquote": kind = .quote
+        case "figcaption": kind = .caption
+        default:
+            var hasText = false
+            var hasBlocks = false
+            children(node) { child in
+                if child.pointee.type == XML_TEXT_NODE, !plain(child).isEmpty { hasText = true }
+                if child.pointee.type == XML_ELEMENT_NODE,
+                   ["div","p","li","ol","ul","section","blockquote","pre","figure","h1","h2","h3","article"].contains(name(child)) {
+                    hasBlocks = true
+                }
+            }
+            guard name(node) == "div", hasText, !hasBlocks else { try children(node, collect); return }
+            kind = .paragraph
+        }
+        var text = ""
+        var links: [Article.Reference] = []
+        func append(_ item: Node) {
+            if item.pointee.type == XML_TEXT_NODE, let value = item.pointee.content {
+                text += String(cString: value)
+                return
+            }
+            guard item.pointee.type == XML_ELEMENT_NODE, !ignored(item) else { return }
+            let tag = name(item)
+            if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
+            if tag == "a", let path = prop(item, "href"), !path.hasPrefix("#"),
+               let dest = URL(string: path, relativeTo: source)?.absoluteURL, dest.scheme == "https",
+               dest.host != nil, dest.user == nil, dest.password == nil, links.count < 32 {
+                let label = plain(item)
+                if !label.isEmpty { links.append(.init(text: label, destination: dest)) }
+            }
+            children(item, append)
+            if prop(item, "class") == "num" { text += "  " }
+        }
+        append(node)
+        text = kind == .code ? text.trimmingCharacters(in: .newlines) : text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !text.isEmpty else { return }
+        guard text.utf8.count < 150_000, blocks.count < 2500 else { throw ImportIssue.article }
+        blocks.append(.init(kind: kind, text: text, links: links))
+    }
+}

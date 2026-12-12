@@ -227,6 +227,72 @@ struct Checks {
         try expect(Bridge.snapshot(at: group) == nil, "Clear finished widget")
         again.remove(paper.id)
         try expect(again.shelf.papers.isEmpty && !FileManager.default.fileExists(atPath: again.pdf(paper.id).path) && FileManager.default.fileExists(atPath: url.path), "Remove only private copy")
+        // Build 2 omitted the optional source, minutes and collections keys.
+        let mixedFolder = root.appendingPathComponent("mixed")
+        let mixedGroup = root.appendingPathComponent("mixed-widget")
+        try FileManager.default.createDirectory(at: mixedGroup, withIntermediateDirectories: true)
+        let mixed = Library(folder: mixedFolder, group: mixedGroup)
+        let pdfItem = try mixed.store(prepared)
+        let legacy = Library(folder: mixedFolder, group: mixedGroup)
+        try expect(legacy.shelf.current?.isArticle == false && legacy.shelf.collectionNames.isEmpty, "Open the original PDF-only schema")
+        let webURL = URL(string: "https://example.net/posts/river#section")!
+        let markup = """
+        <html><head><title>Publication</title><meta name="author" content="A. Author"></head>
+        <body><nav>Never import</nav><article><h1>Water &amp; light</h1>
+        <p>Our first visit to the estuary took place at dawn. Read the <a href="/notes">field notes</a>
+        and compare the <a href="javascript:void(0)">observations</a> from the next trip.</p>
+        <div class="newsletter"><p>Never import</p></div>
+        <script>Never import</script><aside>Never import</aside>
+        <h2>Results</h2><p>The channel was almost empty when we arrived.</p>
+        <figure><svg><text>Never import</text></svg><figcaption>Low tide</figcaption></figure>
+        <ul><li>East bank</li></ul><pre>let tide = 0</pre></article><footer>Never import</footer></body></html>
+        """
+        let extracted = try Article.extract(Data(markup.utf8), url: webURL)
+        let article = try mixed.store(extracted)
+        let offline = try JSONDecoder().decode(Article.self, from: Data(contentsOf: mixed.file(article)))
+        try expect(article.title == "Water & light" && article.byline.contains("A. Author") && article.isArticle, "Parse article title and author")
+        try expect(!offline.blocks.contains { $0.text.contains("Never import") }, "Exclude navigation, scripts, sidebars, SVG and newsletter")
+        try expect(offline.blocks.map(\.kind) == [.paragraph,.heading,.paragraph,.caption,.list,.code], "Preserve article structure offline")
+        let refs = offline.blocks.flatMap(\.links)
+        try expect(refs.count == 1 && refs.first?.destination.absoluteString == "https://example.net/notes", "Resolve relative links and ignore unsafe schemes")
+        try expect(offline.blocks[0].attributed.runs.contains { $0.link == refs[0].destination }, "Render clickable source reference")
+        try expect((try? Article.extract(Data("<html><p>Sign in</p></html>".utf8), url: webURL)) == nil, "Reject empty and sign-in stubs")
+        mixed.commit { shelf in
+            shelf.toggleCollection("  River  studies ", for: article.id)
+            shelf.toggleCollection("river studies", for: pdfItem.id)
+            shelf.toggleCollection("Reading list", for: article.id)
+        }
+        mixed.open(article.id)
+        mixed.commit { $0.save(article.id, Position(textFraction: 0.43), text: true) }
+        mixed.update(article.id) { $0.marks = [Mark(text: offline.blocks[2].text, index: 2, rects: [])] }
+        let reopened = Library(folder: mixedFolder, group: mixedGroup)
+        try expect(reopened.shelf.collectionNames.count == 2 && reopened.shelf.scoped(.collection("River studies")).papers.count == 2, "Persist mixed collections across relaunch")
+        try expect(reopened.shelf.scoped(.articles).current?.id == article.id && reopened.shelf.scoped(.papers).current?.id == pdfItem.id, "Separate articles from papers")
+        let snapshot = Bridge.snapshot(at: mixedGroup)
+        try expect(snapshot?.fraction == 0.43 && snapshot?.compactProgress == "43% read", "Article widget shows percentage")
+        reopened.handleWidget(Bridge.resumeURL)
+        try expect(reopened.reader?.position.textFraction == 0.43 && reopened.reader?.marks.first?.index == 2, "Resume article with highlights from widget")
+        let duplicate = try Article.extract(Data(markup.utf8), url: URL(string: "https://example.net/posts/river")!)
+        try expect(try reopened.store(duplicate).position.textFraction == 0.43 && reopened.shelf.papers.count == 2, "Ignore URL fragments when deduplicating")
+        reopened.commit { $0.toggleCollection("River studies", for: article.id) }
+        try expect(reopened.shelf.scoped(.collection("River studies")).papers.count == 1 && reopened.paper(article.id)?.collections == ["Reading list"], "Remove membership without deleting content")
+        reopened.remove(article.id)
+        try expect(!FileManager.default.fileExists(atPath: reopened.file(article).path) && FileManager.default.fileExists(atPath: reopened.file(pdfItem).path), "Remove only the article snapshot")
+        try expect(Bridge.snapshot(at: mixedGroup)?.articleProgress == nil && Bridge.snapshot(at: mixedGroup)?.id == pdfItem.id, "Widget returns to PDF after article removal")
+        if CommandLine.arguments.contains("--network") {
+            let blog = URL(string: "https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key")!
+            let provider = NSItemProvider(item: blog as NSURL, typeIdentifier: UTType.url.identifier)
+            let issue = await send(provider)
+            try expect(issue == nil, "Stage blog URL with the share receiver")
+            again.receive()
+            while again.busy { try await Task.sleep(nanoseconds: 20_000_000) }
+            guard let post = again.shelf.current else { throw ImportIssue.article }
+            let saved = try JSONDecoder().decode(Article.self, from: Data(contentsOf: again.file(post)))
+            try expect(again.pending == 0 && post.title == "Plato’s Key" && post.source == blog, "Import Plato’s Key from the shared inbox")
+            try expect(saved.blocks.filter { $0.kind == .heading }.count >= 5 && saved.blocks.filter { $0.kind == .caption }.count >= 6, "Retain section headings and figure captions")
+            try expect(saved.blocks.flatMap(\.links).count > 1 && (post.minutes ?? 0) > 3, "Retain references and estimate reading time")
+            again.remove(post.id)
+        }
         let broken = Archive(folder: local)
         try Data("invalid".utf8).write(to: broken.index)
         let safe = Library(folder: local, group: group)
