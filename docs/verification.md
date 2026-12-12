@@ -10,6 +10,9 @@
 | [Live imports](results/articles-live.txt) | 84 of 84 checks passed on macOS, including the previous arXiv case and a Hazy Research article |
 | iOS Release build | `Tests/ios.sh` succeeded from a clean source archive of the linked revision and verified both embedded extensions. |
 | Development build | Verified code signatures, App Group membership and device provisioning on the app and both extensions. |
+| Physical upgrade | An iPhone 15 Pro running iOS 26.6 reported build 2 before the USB upgrade and build 3 after it. This verifies installation only. |
+
+The original build 3 included a sample link in the add sheet. The subsequent source revision removes the shortcut. The same article remains a network test input.
 
 Run the [commands below](#reproduce-the-checks) from the repository root. Both runs use temporary libraries. The offline input includes HTML with a relative link, an unsupported link scheme, figure caption, list, code sample and unrelated page elements. The test reopens an index without the optional article fields, groups a PDF and an article together, checks the saved 43% article position and marked passage, and removes the article without removing the PDF.
 

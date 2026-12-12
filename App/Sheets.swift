@@ -26,11 +26,6 @@ struct AddPaper: View {
                 if link == nil && !input.isEmpty {
                     Text(ImportIssue.invalidLink.localizedDescription).font(.caption).foregroundStyle(.secondary)
                 }
-                if input.isEmpty {
-                    Button { input = "https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key" } label: {
-                        Label("Try an article · Plato’s Key", systemImage: "newspaper").font(.subheadline)
-                    }.buttonStyle(.plain)
-                }
                 Toggle("Open after saving", isOn: $start).toggleStyle(.switch)
                 Button { if let link { add(link) } } label: {
                     Label("Save link", systemImage: "arrow.down.circle").frame(maxWidth: .infinity, minHeight: 34)

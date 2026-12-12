@@ -8,9 +8,9 @@ Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. Reading requires n
 
 [Build and run](#build-and-run) · [Verification record](docs/verification.md) · [Privacy](#privacy)
 
-## Try an article
+## Read an article
 
-Tap **+ → Try an article · Plato’s Key → Save link** to read the [Hazy Research post](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key). Or paste an HTTPS article URL. Folio saves the readable text to the device. The sample only downloads when you save the link.
+Tap **+**, paste an HTTPS article URL and choose **Save link**. Folio saves the readable text on your device for offline reading.
 
 - Hold a paragraph to highlight it. Use the list button to jump to a heading or highlight.
 - Tap **AA** for text size and background. **Original with figures** opens the live page for images, animations and interactive charts.
