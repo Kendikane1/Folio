@@ -1,5 +1,11 @@
 # Verification record
 
+## Build 6 · Library item menu · 12 December 2026
+
+The library now offers **Details** and **Archive for 14 days** from the same menu on the current read and list rows. The existing archive confirmation and retention policy still apply. All 99 offline checks passed with the same assertions as [build 5](results/archive-offline.txt). The signed iOS build installed over build 5 and the phone reported build 6. These checks do not exercise the menu taps.
+
+To check manually, tap **…** beside a queued paper, choose **Archive for 14 days** and confirm. Restore it from **… → Archive** and verify it is still queued. Repeat with **More** below the current read and check that restoration preserves the reading position.
+
 ## Build 5 · Archive and storage · 12 December 2026
 
 [Source and tests](https://github.com/Kendikane1/Folio/commit/9a4b067e252b8cdba9e9c58d2015cbe344f102c9) add a temporary archive for papers and articles and a way to remove downloaded illustrations from individual articles. Run the [standard commands](#reproduce-the-checks) from that revision.

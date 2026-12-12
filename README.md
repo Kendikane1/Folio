@@ -27,7 +27,7 @@ In a paper, choose **Read as text**. Articles open in reading mode automatically
 
 ## Set a read aside
 
-Choose **Archive for 14 days** in **Details** or the reader’s **…** menu. Archived papers and articles disappear from library views, search, highlights, collections and the widget. Open **… → Archive** in the library to see the deletion date, restore an item or delete it early. Restoring keeps its position, status, highlights and collections. Importing the same item before expiry also restores it.
+Tap **…** beside a library item or **More** beneath the current read. Choose **Archive for 14 days** and confirm. You can also archive from **Details** or the reader’s **…** menu. Archived papers and articles disappear from library views, search, highlights, collections and the widget. Open **… → Archive** in the library to see the deletion date, restore an item or delete it early. Restoring keeps its position, status, highlights and collections. Importing the same item before expiry also restores it.
 
 After 14 days (336 hours), Folio permanently deletes the saved copy and its highlights. It checks at launch, when returning to the foreground, every minute while active and before storing imports. If the app is closed, removal waits until it runs again. The source file in Files is untouched.
 
@@ -39,7 +39,7 @@ Use **Remove figures** to clear a single article’s downloaded artwork while ke
 
 ## Organize your library
 
-**All**, **Papers** and **Articles** filter the shelf. Open **Details** or the ellipsis beside an item to create a collection. Select the same name on other items to group them, including papers and articles together. An item can appear in more than one collection.
+**All**, **Papers** and **Articles** filter the shelf. Choose **Details** from the item’s menu to create a collection. Select the same name on other items to group them, including papers and articles together. An item can appear in more than one collection.
 
 Tap a checked name to remove that membership. Empty collections disappear automatically. The widget follows the last active item across the entire library, independent of the current filter.
 

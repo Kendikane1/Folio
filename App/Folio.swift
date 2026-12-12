@@ -212,9 +212,7 @@ struct Bookshelf: View {
             HStack {
                 Label("Saved offline", systemImage: "checkmark.circle").font(.caption)
                 Spacer()
-                Button { details = paper } label: {
-                    Label("Details", systemImage: "ellipsis.circle").font(.subheadline).frame(minHeight: 44)
-                }
+                ItemMenu(paper: paper, details: $details, featured: true).id(paper.id)
             }.padding(.horizontal, 4).foregroundStyle(.secondary)
         }.padding(.bottom, -16)
     }
@@ -254,8 +252,7 @@ struct Bookshelf: View {
                                     }.frame(maxWidth: .infinity, alignment: .leading)
                                 }.contentShape(Rectangle())
                             }
-                            Button { details = paper } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-                                .accessibilityLabel("Details for " + paper.title)
+                            ItemMenu(paper: paper, details: $details)
                         }
                     }
                     Divider()
@@ -273,6 +270,29 @@ struct Bookshelf: View {
         case .finished: return "Finished"
         case .queue: return "Up next · \(p.count) pages"
         }
+    }
+}
+
+private struct ItemMenu: View {
+    let paper: Paper
+    @Binding var details: Paper?
+    var featured = false
+    @EnvironmentObject private var library: Library
+    @State private var archiving = false
+
+    var body: some View {
+        Menu {
+            Button { details = paper } label: { Label("Details", systemImage: "info.circle") }
+            Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
+        } label: {
+            if featured {
+                Label("More", systemImage: "ellipsis.circle").font(.subheadline).frame(minHeight: 44)
+            } else {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+            }
+        }
+        .accessibilityLabel("Options for " + paper.title)
+        .archivePrompt($archiving) { library.archive(paper.id) }
     }
 }
 
