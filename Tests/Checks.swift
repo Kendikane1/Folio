@@ -89,7 +89,6 @@ struct Checks {
         try expect(view.position.zoom > 1.5 && abs((view.position.y ?? 0) - 633) < 3, "Track zoom and within-page movement")
         let lines = Flow.blocks(page.string ?? "")
         try expect(lines.count > 4, "Text mode · \(lines.count) blocks")
-        print("Sample:", lines.prefix(2).joined(separator: " ").prefix(140))
         guard let selection = page.selection(for: NSRange(location: 0, length: 14)) else { throw ImportIssue.invalidPDF }
         let prior = page.annotations.count
         view.view.currentSelection = selection
@@ -113,10 +112,19 @@ struct Checks {
         window.contentView = new.view
         window.contentView?.layoutSubtreeIfNeeded()
         new.restore()
-        try await Task.sleep(nanoseconds: 280_000_000)
+        // PDFKit updates the scroll destination and current page on separate run-loop turns.
+        let target = new.document?.page(at: 3)
+        for _ in 0..<100 {
+            if let target, new.view.currentPage == target, new.view.currentDestination?.page == target,
+               new.view.visiblePages.contains(target) { break }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
         new.sample()
-        print("Restored PDF destination", new.position, new.view.currentPage?.label ?? "none")
-        try expect(new.position.index == 3 && new.view.currentPage == new.document?.page(at: 3), "Reopen at page four")
+        print("Restored PDF destination", new.position, new.view.currentPage?.label ?? "none",
+              new.view.visiblePages.compactMap(\.label))
+        try expect(new.position.index == 3 && new.view.currentPage == target &&
+                   new.view.currentDestination?.page == target && new.view.visiblePages.contains { $0 == target },
+                   "Reopen at page four")
         try expect(abs((view.position.y ?? -100) - (new.position.y ?? 0)) < 3 &&
                    abs((view.position.x ?? -100) - (new.position.x ?? 0)) < 3 &&
                    abs(view.position.zoom - new.position.zoom) < 0.02, "Restore within-page position and zoom")
