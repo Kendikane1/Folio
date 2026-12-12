@@ -157,3 +157,96 @@ enum Flow {
         return result
     }
 }
+
+extension Flow {
+    struct Line {
+        let text: String
+        let box: CGRect
+        var height: CGFloat { box.height }
+    }
+
+    static func focusedBlocks(_ page: PDFPage, index: Int) -> [String] {
+        let raw = page.string ?? ""
+        func fallback() -> [String] { blocks(raw, pageNumber: index + 1) }
+        let count = page.numberOfCharacters
+        guard page.rotation == 0, (1...60_000).contains(count),
+              let selection = page.selection(for: NSRange(location: 0, length: count)) else { return fallback() }
+        let lines: [Line] = selection.selectionsByLine().compactMap { item in
+            guard let text = item.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            let box = item.bounds(for: page)
+            return Line(text: text, box: box)
+        }
+        guard lines.count > 2, lines.reduce(0, { $0 + $1.text.utf16.count }) >= raw.utf16.count * 3 / 4 else {
+            return fallback()
+        }
+        var margins = Set<String>()
+        if let doc = page.document {
+            for other in [index - 2, index - 1, index + 1, index + 2] where (0..<doc.pageCount).contains(other) {
+                guard let s = doc.page(at: other)?.string else { continue }
+                let rows = s.split(whereSeparator: \.isNewline)
+                for row in rows.prefix(3) + rows.suffix(3) {
+                    margins.insert(marginKey(String(row)))
+                }
+            }
+        }
+        let text = focusedText(lines, crop: page.bounds(for: .cropBox), first: index == 0, margins: margins)
+        return text.isEmpty ? fallback() : blocks(text)
+    }
+
+    static func marginKey(_ text: String) -> String {
+        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^\d+\s+|\s+\d+$"#, with: "", options: .regularExpression)
+    }
+
+    static func focusedText(_ lines: [Line], crop: CGRect, first: Bool, margins: Set<String>) -> String {
+        let heights = lines.filter { $0.text.count >= 35 && $0.box.width > $0.box.height && $0.height > 0 }
+            .map(\.height).sorted()
+        guard crop.height > 0, heights.count >= 3 else { return lines.map(\.text).joined(separator: "\n") }
+        let body = heights[heights.count / 2]
+        let abstract = first ? lines.firstIndex { $0.text.lowercased() == "abstract" } : nil
+        // Only trim the byline area when a distinct title precedes an explicit abstract.
+        let title = abstract.flatMap { end in
+            lines[..<end].lastIndex { $0.height > body * 1.42 && $0.box.width > $0.box.height }
+        }
+        var note: Line?
+        var kept: [String] = []
+        for (i, line) in lines.enumerated() {
+            let t = line.text
+            let y = (line.box.midY - crop.minY) / crop.height
+            if line.box.height > 3 * line.box.width &&
+                (line.box.midX < crop.minX + crop.width * 0.1 || line.box.midX > crop.maxX - crop.width * 0.1) { continue }
+            if let title, let abstract, i < abstract {
+                if i > title || (i < title && line.height < body * 1.3) { continue }
+            }
+            if y < 0.105 || y > 0.89 {
+                if t.range(of: #"(?i)^(?:page\s*)?[-–—]?\s*\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?\s*[-–—]?$"#, options: .regularExpression) != nil { continue }
+                if t.count < 140 && line.height <= body * 1.08 && margins.contains(marginKey(t)) { continue }
+                if y < 0.085 && line.height < body * 0.96 &&
+                    t.range(of: #"(?i)©|copyright|conference|proceedings|doi\.org|doi:"#, options: .regularExpression) != nil { continue }
+            }
+            if y < 0.29 {
+                // The raised marker can make the first line taller than the body.
+                // Keep ordinary numbered headings and bracketed references.
+                let raised = t.range(of: #"^(?:[∗*†‡§¶⁎¹²³⁴⁵⁶⁷⁸⁹]\s*|\d{1,2})\p{L}"#, options: .regularExpression) != nil
+                let numbered = t.range(of: #"^\d{1,2}[.)]?\s+\p{L}"#, options: .regularExpression) != nil
+                let follows = note.map { above in
+                    let gap = above.box.midY - line.box.midY
+                    return gap > 0 && gap < body * 1.9 && line.box.minX < above.box.maxX && line.box.maxX > above.box.minX
+                } ?? false
+                if (raised && line.height <= body * 1.22) || (numbered && line.height < body * 0.96) ||
+                   (follows && line.height <= body * 1.04 && !isHeading(t)) {
+                    note = line
+                    continue
+                }
+            }
+            note = nil
+            kept.append(t)
+        }
+        let text = kept.joined(separator: "\n")
+        // A page of notes or sparse diagrams is better shown intact.
+        if text.utf16.count < lines.reduce(0, { $0 + $1.text.utf16.count }) / 4 {
+            return lines.map(\.text).joined(separator: "\n")
+        }
+        return text
+    }
+}

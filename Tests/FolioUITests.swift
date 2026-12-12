@@ -16,6 +16,16 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].waitForExistence(timeout: 5))
         app.buttons["Read as text"].tap()
         XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
+        app.buttons["Appearance"].tap()
+        let focus = app.switches["Focus"].firstMatch
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
+        let oldValue = focus.value as? String
+        focus.tap()
+        XCTAssertNotEqual(focus.value as? String, oldValue)
+        focus.tap()
+        XCTAssertEqual(focus.value as? String, oldValue)
+        app.staticTexts["Reading style"].swipeDown()
+        XCTAssertTrue(app.buttons["Library"].waitForExistence(timeout: 5))
         app.buttons["Library"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         app.terminate()

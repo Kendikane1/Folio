@@ -89,6 +89,34 @@ struct Checks {
         try expect(view.position.zoom > 1.5 && abs((view.position.y ?? 0) - 633) < 3, "Track zoom and within-page movement")
         let lines = Flow.blocks(page.string ?? "")
         try expect(lines.count > 4, "Text mode · \(lines.count) blocks")
+        func row(_ text: String, _ y: CGFloat, _ height: CGFloat = 10) -> Flow.Line {
+            Flow.Line(text: text, box: CGRect(x: 50, y: y, width: 450, height: height))
+        }
+        let crop = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let rows = [
+            row("A running title   12", 750), row("A short paper on the shape of river bends", 670, 18),
+            row("The example author", 610), row("Abstract", 560, 12),
+            row("The channel changes shape as the seasons pass.", 520),
+            row("We traced the same section of river every month.", 504),
+            row("The wider bend continued to move downstream.", 490),
+            row("3 Results", 160, 12), row("The final measurement was taken in June.", 146),
+            row("1Measured at low water.", 105, 11), row("The gauge was level.", 94, 9),
+            row("†Additional note", 78, 9), row("12", 35)
+        ]
+        let clean = Flow.focusedText(rows, crop: crop, first: true, margins: [Flow.marginKey("A running title   11")])
+        try expect(clean.contains("river bends") && clean.contains("Abstract") && !clean.contains("author"), "Keep title and abstract without byline")
+        try expect(!clean.contains("running title") && !clean.contains("12"), "Hide running header and page number")
+        try expect(!clean.contains("Measured") && !clean.contains("gauge") && !clean.contains("Additional"), "Hide numbered, continued and symbol footnotes")
+        try expect(clean.contains("3 Results") && clean.contains("in June"), "Keep numbered heading and lower-page body")
+        let sparse = [row("2 Notes", 60), row("1One short note", 45, 8)]
+        try expect(Flow.focusedText(sparse, crop: crop, first: false, margins: []).contains("One short note"), "Preserve sparse pages")
+        let focused = Flow.focusedBlocks(page, index: 0).joined(separator: " ")
+        if CommandLine.arguments.contains("--network") {
+            try expect(focused.contains("Attention Is All You Need") && focused.contains("Abstract") && focused.contains("training data"), "Live focus retains title, abstract and closing words")
+            try expect(!focused.contains("@") && !focused.contains("arXiv:") && !focused.contains("Equal contribution"), "Live focus suppresses email, stamp and contribution notes")
+        } else {
+            try expect(focused.contains("1.1 Example Section") && focused.contains("A paragraph of sample text"), "Focused PDF keeps body and heading")
+        }
         guard let selection = page.selection(for: NSRange(location: 0, length: 14)) else { throw ImportIssue.invalidPDF }
         let prior = page.annotations.count
         view.view.currentSelection = selection

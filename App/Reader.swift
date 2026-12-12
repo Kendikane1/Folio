@@ -13,6 +13,7 @@ struct Reader: View {
     @State private var finish = false
     @State private var target = 1.0
     @AppStorage("readingSize") private var size = 19.0
+    @AppStorage("readingFocus") private var focus = true
     @AppStorage("readingTheme") private var theme = 0
     private let pulse = Timer.publish(every: 0.6, on: .main, in: .common).autoconnect()
 
@@ -38,7 +39,7 @@ struct Reader: View {
             if session.document == nil {
                 ContentUnavailableView("PDF unavailable", systemImage: "doc.badge.ellipsis", description: Text("Try importing the original file again."))
             } else if session.textMode {
-                FlowPage(session: session, size: size).id(page)
+                FlowPage(session: session, size: size, focus: focus).id(page).id(focus)
             } else {
                 PDFSurface(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -56,7 +57,7 @@ struct Reader: View {
             finish = false
         }
         .sheet(isPresented: $showMarks) { markList.presentationDragIndicator(.visible) }
-        .sheet(isPresented: $fonts) { fontOptions.presentationDetents([.height(260)]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $fonts) { ScrollView { fontOptions }.presentationDetents([.height(355), .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $jump) { jumpOptions.presentationDetents([.height(230)]).presentationDragIndicator(.visible) }
         .confirmationDialog("Move this paper to Finished?", isPresented: $finish, titleVisibility: .visible) {
             Button("Mark as finished") {
@@ -125,7 +126,8 @@ struct Reader: View {
                 Text("Sepia").tag(1)
                 Text("Night").tag(2)
             }.pickerStyle(.segmented)
-            Text("Text is extracted on your device. Check equations, columns and figures in the PDF.").font(.footnote).foregroundStyle(.secondary)
+            Toggle("Focus", isOn: $focus)
+            Text("Focus hides likely footnotes, running headers and author details. Turn it off to restore the full text. Check equations and figures in the PDF.").font(.footnote).foregroundStyle(.secondary)
         }.padding(24)
     }
     private var jumpOptions: some View {
@@ -171,6 +173,7 @@ struct Reader: View {
 struct FlowPage: View {
     @ObservedObject var session: ReadingSession
     var size: Double
+    let focus: Bool
     @State private var paragraphs: [String] = []
     @State private var restored = false
     @State private var initialPage = -1
@@ -220,7 +223,7 @@ struct FlowPage: View {
             let index = session.position.index
             initialPage = index
             if let page = session.document?.page(at: index), session.document?.allowsCopying == true {
-                paragraphs = Flow.blocks(page.string ?? "", pageNumber: index + 1)
+                paragraphs = focus ? Flow.focusedBlocks(page, index: index) : Flow.blocks(page.string ?? "", pageNumber: index + 1)
             }
         }
     }

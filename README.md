@@ -25,6 +25,12 @@ The widget comes in two Home Screen sizes and three Lock Screen styles. iOS cont
 
 Share an arXiv page, direct PDF link or PDF file to **Save to Folio**. In the library, tap **Import shared papers**. Failed items stay in the inbox for retry. For sites that require sign-in, save the PDF to Files first.
 
+### Focus in text mode
+
+Open **AA → Focus** to switch between a quieter page and the original extraction. Focus starts on. It looks for recurring headers, page numbers, margin stamps and footnotes near the bottom of the page. On a title page with a distinct title and abstract, it also skips the author block. The setting applies across papers and persists between launches.
+
+PDFs rarely label footnotes consistently. Focus can miss a note or hide a caption. Turn it off to check the surrounding text, or return to the original PDF for exact layout. The filter leaves the file and highlights untouched.
+
 ### Reading limits
 
 Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. There is no OCR.
