@@ -1,5 +1,29 @@
 # Verification record
 
+## Build 4 · Figures in reading mode · 12 December 2026
+
+[Source and checks](https://github.com/Kendikane1/Folio/commit/9bc9b3da7d814e863dc0fde0bcf5f4cac4d489e9) cover inline figures, a gallery and an enlarged view. The [commands below](#reproduce-the-checks) exercise the import and extraction code on macOS and build the iOS targets.
+
+| Check | Observation |
+| --- | --- |
+| [Generated inputs](results/figures-offline.txt) | 85 of 85 checks passed. The fixtures include vector artwork in a PDF with a nonzero page origin and an article saved without images. |
+| [Live inputs](results/figures-live.txt) | 101 of 101 checks passed. This run includes shared checks from the offline suite. |
+| iOS Release | Built from a clean Git archive of the linked source. Both embedded extensions were present. |
+| Signed Debug | Verified signatures, provisioning for the paired device and App Group membership for the app, widget and share extension. |
+
+### What the figure checks cover
+
+- **PDF.** The [Attention Is All You Need](https://arxiv.org/abs/1706.03762) download had SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697` in the layout inspection. Folio found figures 1–5 on pages 3, 4, 13, 14 and 15, and three numbered equations on pages 4, 5 and 7. The live checks verify those page sequences, caption numbering, two wrapped endings and nonblank renders. At phone width in a macOS SwiftUI preview, a repeated panel label initially appeared below the page 14 caption. The revised filter removes repeated labels in the figure area. The preview and regression assertion were checked again.
+- **Article.** The [Plato’s Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) snapshot reopened with a cover image, four static SVG chart panels paired with two captions, and links to four interactive figures. The interactive diagrams depend on page scripts and have no static drawing in the source. The reader retains their descriptions and links to the respective page fragments.
+- **Saved copies.** The fixture checks that an old article accepts illustrations without changing its saved position or highlight, and that a changed source text is rejected. An early SVG fixture failed its pixel check once and passed on rerun. The renderer now waits for the corresponding navigation to finish, checks for visible content and retries blank snapshots before falling back. Both recorded runs include the fixture.
+- **Scope.** Nonblank pixels alone cannot establish fidelity. Visual inspection covered the five PDF figures, three equations and four static chart panels. These examples do not measure detection accuracy on other layouts. Missing captions, unusual columns, scanned pages, external styling and script-generated art can require the original. The macOS checks do not exercise UIKit gestures.
+
+### Check on iPhone
+
+1. Import `1706.03762`, choose **Read as text** and visit pages 3 and 4. Compare the diagrams and first numbered equation to the PDF. Turn figures and captions off separately under **AA**.
+2. Open **… → Figures**, choose figure 4 and check page 14. Tap the image, pinch, pan, rotate, double-tap and dismiss. Check that the same passage is still visible.
+3. Save the article above or use **Download figures** on an earlier copy. Reopen offline and inspect both pairs of static charts. Reconnect and follow an interactive diagram to its source.
+
 ## Build 3 · Articles and collections · 12 December 2026
 
 [Build 3](https://github.com/Kendikane1/Folio/commit/4ad04345a794357032c6b2f18338589f521bc55d) adds offline article snapshots and named collections. The checks cover whether a PDF library can accept a web article, retain both types and return to the article through the same widget link.
