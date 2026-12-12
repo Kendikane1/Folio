@@ -348,8 +348,9 @@ struct Checks {
             let media = saved.figures ?? []
             let charts = media.filter { $0.image != nil && !$0.caption.isEmpty }
             let links = media.filter { $0.image == nil }.compactMap { $0.link?.fragment }
-            try expect(charts.count == 4 && charts.allSatisfy { hasInk($0.bitmap(nil, pixels: 800)) },
-                       "Reopen four nonblank static chart panels from the article snapshot")
+            try expect(charts.count == 4 && Set(charts.compactMap(\.image)).count == 4 &&
+                       charts.allSatisfy { hasInk($0.bitmap(nil, pixels: 800)) },
+                       "Reopen four distinct nonblank static chart panels from the article snapshot")
             try expect(Set(charts.map(\.anchor)).count == 2 && charts.allSatisfy { saved.blocks[$0.anchor].text == $0.caption },
                        "Match paired chart panels to their two original captions")
             try expect(links == ["mx", "cx", "fig6", "ss"], "Link four dynamic diagrams to the corresponding source fragments")

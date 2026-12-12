@@ -20,7 +20,8 @@ struct ArticleArt {
         var output: [Figure] = []
         var renderer: DrawingRenderer?
         var remaining = 12_000_000
-        let deadline = ContinuousClock.now + .seconds(25)
+        let deadline = ContinuousClock.now + .seconds(45)
+        var retry: [(Int, VectorDrawing)] = []
         for item in items {
             try Task.checkCancellation()
             var data: Data?
@@ -34,6 +35,7 @@ struct ArticleArt {
                 if let drawing {
                     if renderer == nil { renderer = await DrawingRenderer() }
                     data = await renderer?.render(drawing)
+                    if data == nil && !item.caption.isEmpty { retry.append((output.count, drawing)) }
                 }
             }
             if let bytes = data, bytes.count <= remaining { remaining -= bytes.count }
@@ -41,6 +43,16 @@ struct ArticleArt {
             if data == nil && item.caption.isEmpty && item.link.fragment == nil { continue }
             output.append(Figure(anchor: item.anchor, caption: item.caption, alt: item.alt,
                                  image: data, link: item.link))
+        }
+        // A cold WebKit process can miss the first diagram even if the
+        // following panels succeed. Retry in place to keep reading order.
+        for (index, drawing) in retry.prefix(3) {
+            try Task.checkCancellation()
+            guard remaining > 0, ContinuousClock.now < deadline else { break }
+            if let bytes = await renderer?.render(drawing), bytes.count <= remaining {
+                output[index].image = bytes
+                remaining -= bytes.count
+            }
         }
         try Task.checkCancellation()
         return output
@@ -161,6 +173,7 @@ struct VectorDrawing {
 private final class DrawingRenderer: NSObject, WKNavigationDelegate {
     private let view: WKWebView
     private var finished: WKNavigation?
+    private var cold = true
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -180,11 +193,12 @@ private final class DrawingRenderer: NSObject, WKNavigationDelegate {
         finished = nil
         guard let request = view.loadHTMLString(drawing.markup, baseURL: nil) else { return nil }
         defer { view.stopLoading() }
-        let deadline = ContinuousClock.now + .seconds(8)
+        let deadline = ContinuousClock.now + .seconds(cold ? 25 : 8)
         while finished !== request {
             guard ContinuousClock.now < deadline, !Task.isCancelled else { return nil }
             try? await Task.sleep(for: .milliseconds(25))
         }
+        cold = false
         let options = WKSnapshotConfiguration()
         #if os(iOS)
         options.snapshotWidth = NSNumber(value: drawing.size.width / max(1, UIScreen.main.scale))
