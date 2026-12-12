@@ -1,6 +1,20 @@
 # Verification record
 
-## 12 December 2026
+## Build 2 · Focus · 12 December 2026
+
+[Build 2](https://github.com/Kendikane1/Folio/commit/ccae3efdcc09d625fdcfbf99b6a6929e809a10b1) adds an optional layout filter to text mode. It starts enabled. The question is whether the reader can omit likely notes and running text while retaining the main passage.
+
+| Check | Observation |
+| --- | --- |
+| [Generated PDF and layout cases](results/focus-fixture.txt) | 62 of 62 checks passed on macOS |
+| [Live import and first-page extraction](results/focus-arxiv.txt) | 65 of 65 checks passed on macOS |
+| iPhone installation | The signed update installed over build 1. The device reported version 1.0, build 2 and a running Folio process. |
+
+The [layout cases](../Tests/Checks.swift) supply line rectangles for a title, byline, abstract, running header, numbered heading, body text, page number and several footnote styles. A sparse page tests the fallback. The live check inspects the first page of arXiv 1706.03762 for a title, abstract heading and closing words. It also checks for the absence of email markers, the margin stamp and a contribution note. The sample was used during development. These checks do not establish accuracy on other publishers, multi-column layouts or scanned pages.
+
+The [filter](../App/ReadingSession.swift) compares line heights, page coordinates and nearby pages. It can misclassify small text, captions and lines that start with numbers. Turn off **AA → Focus** to compare the full extraction and use the PDF to confirm the layout. The [commands below](#reproduce-the-checks) exercise both the shared reading logic and the new checks.
+
+## Build 1 · Resume · 12 December 2026
 
 The main question for this build was whether a reader could close a paper and return to the same passage. The [app source](https://github.com/Kendikane1/Folio/commit/0a6edda5592dfbc9171ac3c099cce37c8ef9d54a) was unchanged when the [PDFKit check](https://github.com/Kendikane1/Folio/commit/cc18f3b7dc54a18eac8a45d3d6bbf7d9be4254ca) was tightened.
 
