@@ -37,7 +37,7 @@ struct Root: View {
                     Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
                 }
             } else if library.showingDocuments {
-                DocumentsView()
+                DocumentsView(choose: { choosing = true })
             } else {
                 Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
             }
@@ -68,8 +68,20 @@ struct Root: View {
         .sheet(item: $details) { paper in
             PaperInfo(paper: paper).environmentObject(library).presentationDragIndicator(.visible)
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.pdf]) { result in
-            do { scope = .all; library.add(.local(try result.get()), start: start) } catch { library.error = error.localizedDescription }
+        // Keep a single picker at the root. A second importer on a child
+        // view competes with the PDF importer for presentation.
+        .fileImporter(isPresented: $choosing,
+                      allowedContentTypes: library.showingDocuments ? DocumentFormat.pickerTypes : [.pdf]) { result in
+            do {
+                let url = try result.get()
+                if library.showingDocuments {
+                    guard DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil else { throw DocumentIssue.type }
+                    library.add(.local(url))
+                } else {
+                    scope = .all
+                    library.add(.local(url), start: start)
+                }
+            } catch { library.error = error.localizedDescription }
         }
         .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }

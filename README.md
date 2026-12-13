@@ -10,7 +10,10 @@ Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. Reading requires n
 
 ## Read a handoff or local report
 
-Go to **… → Documents** in the library and tap **+** to choose a file. Try the [sample Markdown handoff](docs/examples/handoff.md). If Files offers **Save to Folio** for a document, shared files wait under **Documents → Import shared documents**. This inbox is separate from shared papers and articles.
+Go to **… → Documents** in the library. Try the [sample Markdown handoff](docs/examples/handoff.md).
+
+- **Copy text from a Mac.** Select the Markdown source in your editor, copy it, then tap **Paste** in Documents. With [Universal Clipboard](https://support.apple.com/en-us/102430), nearby devices on the same Apple Account can share copied text when Wi-Fi, Bluetooth and Handoff are enabled. Folio saves the text as a local Markdown document and opens it. The first top-level heading or first nonblank line supplies the title.
+- **Keep the original file.** Send it with [AirDrop](https://support.apple.com/guide/mac-help/use-airdrop-to-send-items-to-nearby-devices-mh35868/mac) or save it to iCloud Drive. Tap **+** or **Choose from Files** in Documents and select the file. If Files offers **Save to Folio**, shared documents wait under **Documents → Import shared documents**. This inbox is separate from shared papers and articles.
 
 - Markdown (`.md`, `.markdown`) supports headings, emphasis, HTTPS links, lists, checkboxes, quotes, code blocks and tables. Checkboxes are read-only. Wide tables scroll sideways.
 - Plain text (`.txt`) keeps paragraph breaks. JSON, JSONL, YAML, YML and LOG files use monospaced text with their original indentation. Static HTML and HTM reports use text extraction. Scripts, external assets, interactive elements and complex layouts are omitted.

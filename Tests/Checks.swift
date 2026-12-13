@@ -452,6 +452,14 @@ struct Checks {
         let original = Data(markdown.utf8)
         try original.write(to: handoff)
         let localDocument = try await Intake.local(handoff).prepare()
+        let pasted = try await Intake.markdown(markdown).prepare()
+        try expect(pasted.0.title == "Index handoff" && pasted.0.hash == localDocument.0.hash && pasted.1 == original,
+                   "Paste a Markdown handoff with the same title, bytes and identity as a file import")
+        let noHeading = try await Intake.markdown("\n  Release notes\n\nCheck the index.").prepare()
+        try expect(noHeading.0.title == "Release notes" && noHeading.0.document == .md, "Use the first meaningful line for untitled pastes")
+        let blank = try? await Intake.markdown("   ").prepare()
+        let oversized = try? await Intake.markdown(String(repeating: "a", count: SharedDocument.limit + 1)).prepare()
+        try expect(blank == nil && oversized == nil, "Reject empty or oversized pasted documents")
         let parsed = try DocumentText(original, format: .md)
         try expect(localDocument.0.title == "Index handoff" && localDocument.0.byline == "HANDOFF.md" &&
                    localDocument.1 == original, "Import a local Markdown handoff without changing its bytes")

@@ -56,9 +56,19 @@ struct Citation {
 }
 
 enum Intake {
-    case local(URL), remote(PaperLink), sharedDocument(URL)
+    case local(URL), remote(PaperLink), sharedDocument(URL), markdown(String)
     func prepare() async throws -> (Paper, Data) {
         switch self {
+        case .markdown(let text):
+            guard text.utf8.count <= SharedDocument.limit else { throw DocumentIssue.size }
+            let file = SharedDocument(name: "Pasted Markdown.md", format: .md, data: Data(text.utf8))
+            let (parsed, data) = try DocumentText.prepare(file)
+            var paper = parsed
+            if paper.title == "Pasted Markdown",
+               let first = text.split(whereSeparator: \.isNewline).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                paper.title = String(first.trimmingCharacters(in: .whitespaces).prefix(80))
+            }
+            return (paper, data)
         case .sharedDocument(let url):
             let file = try JSONDecoder().decode(SharedDocument.self, from: Data(contentsOf: url))
             return try DocumentText.prepare(file)

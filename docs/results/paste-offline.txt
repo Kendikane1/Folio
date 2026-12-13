@@ -1,0 +1,4 @@
+PASS  Paste a Markdown handoff with the same title, bytes and identity as a file import
+PASS  Use the first meaningful line for untitled pastes
+PASS  Reject empty or oversized pasted documents
+127 checks passed

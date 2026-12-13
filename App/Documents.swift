@@ -3,7 +3,7 @@ import SwiftUI
 struct DocumentsView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.colorScheme) private var scheme
-    @State private var choosing = false
+    let choose: () -> Void
     @State private var query = ""
     @State private var discard = false
     @State private var archiving: Paper?
@@ -24,7 +24,7 @@ struct DocumentsView: View {
                 Spacer()
                 Text("Documents").font(.system(.title2, design: .serif, weight: .medium))
                 Spacer()
-                Button { choosing = true } label: {
+                Button { choose() } label: {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                 }.accessibilityLabel("Import document")
             }.padding(.horizontal, 10).padding(.vertical, 5)
@@ -46,9 +46,11 @@ struct DocumentsView: View {
                 ContentUnavailableView {
                     Label("Read a document", systemImage: "doc.text")
                 } description: {
-                    Text("Bring in a Markdown handoff, notes or a log from Files. Documents stay off your main shelf and widgets.")
+                    Text("Choose Markdown, HTML, TXT, JSON, JSONL, YAML or log files. Documents stay off your main shelf and widgets.")
                 } actions: {
-                    Button("Choose from Files") { choosing = true }.buttonStyle(.borderedProminent)
+                    Button("Choose from Files", action: choose)
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Color.surface(scheme == .dark))
                 }
             } else {
                 ScrollView {
@@ -69,18 +71,21 @@ struct DocumentsView: View {
                     }.frame(maxWidth: 620).padding(22).frame(maxWidth: .infinity)
                 }.scrollDismissesKeyboard(.interactively)
             }
-            Text("Markdown, HTML, TXT, JSON, JSONL, YAML or LOG · UTF-8 · up to 512 KB")
-                .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary).padding(16)
+            Divider()
+            HStack(spacing: 12) {
+                Text("Paste Markdown or choose a text file up to 512 KB.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                PasteButton(payloadType: String.self) { strings in
+                    if let text = strings.first { library.add(.markdown(text)) }
+                }
+                .foregroundStyle(Color.surface(scheme == .dark))
+                .accessibilityHint("Save copied text as a Markdown document and read it")
+            }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .foregroundStyle(Color.ink(scheme == .dark))
         .background(Color.surface(scheme == .dark).ignoresSafeArea())
-        .fileImporter(isPresented: $choosing, allowedContentTypes: DocumentFormat.pickerTypes) { result in
-            do {
-                let url = try result.get()
-                guard DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil else { throw DocumentIssue.type }
-                library.add(.local(url))
-            } catch { library.error = error.localizedDescription }
-        }
         .confirmationDialog("Archive for 14 days?", isPresented: Binding(get: { archiving != nil },
             set: { if !$0 { archiving = nil } }), titleVisibility: .visible, presenting: archiving) { paper in
             Button("Archive") { library.archive(paper.id) }

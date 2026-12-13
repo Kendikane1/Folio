@@ -1,5 +1,21 @@
 # Verification record
 
+## Build 8 · Document import · 13 December 2026
+
+On build 7 the simulator registered a tap on **Choose from Files** but stayed in Documents. Build 8 uses one file picker for the library and Documents. On an iPhone 15 Pro simulator running iOS 26.5, [testDocumentPicker](../Tests/FolioUITests.swift) opened Files from **Choose from Files**, dismissed it, then opened it again from **+** and dismissed it. The test checks for the system Cancel button and verifies that the import control is available again after each dismissal.
+
+To repeat the UI check, set `FOLIO_SIMULATOR_UDID` to the identifier of an iPhone simulator from `xcrun simctl list devices available` and run this from the repository root.
+
+```sh
+xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug \
+  -destination "platform=iOS Simulator,id=$FOLIO_SIMULATOR_UDID" \
+  -parallel-testing-enabled NO -only-testing:FolioUITests/FolioUITests/testDocumentPicker test
+```
+
+All 127 offline checks passed using the [standard suite](../Tests/check.sh) with a reused compiler module cache. The [new paste checks](results/paste-offline.txt) compare the title, bytes and hash against a file import, verify the title fallback and reject blank or oversized text.
+
+The paired iPhone reported build 7 before installation and build 8 afterwards. These checks did not exercise file selection from a storage provider, taps on the physical phone or Universal Clipboard between devices.
+
 ## Build 7 · Documents · 13 December 2026
 
 [Source and tests](https://github.com/Kendikane1/Folio/commit/6170792eb506b09a67e3a007c7863e4340e1c521) add a separate list and inbox for local reading documents. Use the [standard commands](#reproduce-the-checks). Both suites run the same new document fixtures on macOS.
