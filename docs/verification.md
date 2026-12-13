@@ -1,5 +1,20 @@
 # Verification record
 
+## Build 7 · Documents · 13 December 2026
+
+[Source and tests](https://github.com/Kendikane1/Folio/commit/6170792eb506b09a67e3a007c7863e4340e1c521) add a separate list and inbox for local reading documents. Use the [standard commands](#reproduce-the-checks). Both suites run the same new document fixtures on macOS.
+
+| Check | Observation |
+| --- | --- |
+| [Offline](results/documents-offline.txt) | 124 of 124 checks passed. |
+| [Live sources](results/documents-live.txt) | 140 of 140 checks passed, including the arXiv and web article regressions. |
+| Release build | The clean source archive built for iOS and included both extensions. |
+| Development install | Signatures, provisioning and App Group membership verified. The paired iPhone reported build 6 before the upgrade and build 7 afterwards. |
+
+The Markdown fixture tests headings, task markers, nesting, links, emphasis, quotes, code and table structure. It compares the saved bytes with the original and checks that a saved highlight and reading position reopen. The shared widget snapshot stays empty in a documents-only library and continues to point to the previous paper when both formats are present. The share test stages a file URL via an item provider, clears the regular inbox and imports the document separately. Other fixtures cover a short HTML report, literal text formats and invalid inputs.
+
+Visual checks used the macOS SwiftUI reader and list at phone width. The tests do not exercise the iPhone file picker, real share sheet, touch controls or every Markdown dialect. For a device check, save the [sample handoff](examples/handoff.md) to Files. Open a paper first, then import the handoff under **… → Documents**. Check the table, mark a passage, reopen offline and tap the widget. The widget should still return to the paper.
+
 ## Build 6 · Library item menu · 12 December 2026
 
 The library now offers **Details** and **Archive for 14 days** from the same menu on the current read and list rows. The existing archive confirmation and retention policy still apply. All 99 offline checks passed with the same assertions as [build 5](results/archive-offline.txt). The signed iOS build installed over build 5 and the phone reported build 6. These checks do not exercise the menu taps.
