@@ -56,12 +56,18 @@ struct Citation {
 }
 
 enum Intake {
-    case local(URL), remote(PaperLink)
+    case local(URL), remote(PaperLink), sharedDocument(URL)
     func prepare() async throws -> (Paper, Data) {
         switch self {
+        case .sharedDocument(let url):
+            let file = try JSONDecoder().decode(SharedDocument.self, from: Data(contentsOf: url))
+            return try DocumentText.prepare(file)
         case .local(let url):
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
+            if DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil {
+                return try DocumentText.load(url)
+            }
             let name = url.deletingPathExtension().lastPathComponent
             return try Self.inspect(Transfer.read(url), fallback: UUID(uuidString: name) == nil ? name : "Imported paper")
         case .remote(let link):

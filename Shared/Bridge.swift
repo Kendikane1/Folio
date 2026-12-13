@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 struct Bookmark: Codable, Equatable {
     var id: UUID
@@ -112,5 +113,61 @@ enum Transfer {
     static func stage(_ data: Data, file: Bool, in root: URL) throws {
         let folder = try Bridge.inbox(root)
         try data.write(to: folder.appendingPathComponent(UUID().uuidString + (file ? ".pdf" : ".link")), options: .atomic)
+    }
+}
+
+enum DocumentFormat: String, Codable {
+    case md, markdown, txt, log, json, jsonl, yaml, yml, html, htm
+
+    var label: String {
+        switch self {
+        case .md, .markdown: return "Markdown"
+        case .txt: return "Plain text"
+        case .html, .htm: return "HTML"
+        case .yaml, .yml: return "YAML"
+        default: return rawValue.uppercased()
+        }
+    }
+
+    static var pickerTypes: [UTType] {
+        [.plainText, .json, .yaml, .html] + ["md", "markdown", "log", "jsonl", "yml"].compactMap {
+            UTType(filenameExtension: $0)
+        }
+    }
+}
+
+enum DocumentIssue: LocalizedError {
+    case type, size, encoding, empty, complex
+    var errorDescription: String? {
+        switch self {
+        case .type: return "Choose a Markdown, HTML, TXT, JSON, JSONL, YAML or log file."
+        case .size: return "Select a document up to 512 KB."
+        case .encoding: return "Save this document as UTF-8 text and try again."
+        case .empty: return "This document has no readable text."
+        case .complex: return "This document has too many sections. Try a shorter excerpt."
+        }
+    }
+}
+
+struct SharedDocument: Codable {
+    static let limit = 512_000
+    let name: String
+    let format: DocumentFormat
+    let data: Data
+
+    static func read(_ url: URL) throws -> Self {
+        guard let format = DocumentFormat(rawValue: url.pathExtension.lowercased()) else { throw DocumentIssue.type }
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard info.isRegularFile == true else { throw DocumentIssue.type }
+        guard (info.fileSize ?? 0) <= limit else { throw DocumentIssue.size }
+        let data = try Data(contentsOf: url)
+        guard data.count <= limit else { throw DocumentIssue.size }
+        guard !data.contains(0), String(data: data, encoding: .utf8) != nil else { throw DocumentIssue.encoding }
+        return Self(name: url.lastPathComponent, format: format, data: data)
+    }
+
+    func stage(in root: URL) throws {
+        let url = try Bridge.inbox(root).appendingPathComponent(UUID().uuidString + ".document")
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }

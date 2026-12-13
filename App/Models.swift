@@ -28,6 +28,7 @@ struct Paper: Codable, Identifiable, Equatable {
     var textMode = false
     // Optional additions keep the original PDF library decodable.
     var source: URL?
+    var document: DocumentFormat?
     var minutes: Int?
     var collections: [String]?
     var archivedAt: Date?
@@ -40,13 +41,14 @@ struct Paper: Codable, Identifiable, Equatable {
 }
 struct Shelf: Codable, Equatable {
     var papers: [Paper] = []
-    var active: [Paper] { papers.filter { $0.archivedAt == nil } }
+    var active: [Paper] { papers.filter { $0.document == nil && $0.archivedAt == nil } }
+    var documents: [Paper] { papers.filter { $0.document != nil && $0.archivedAt == nil } }
     var archived: [Paper] {
         papers.filter { $0.archivedAt != nil }.sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
     }
     var current: Paper? {
-        papers.first { $0.archivedAt == nil && $0.status == .reading } ??
-            papers.first { $0.archivedAt == nil && $0.status == .queue }
+        papers.first { $0.document == nil && $0.archivedAt == nil && $0.status == .reading } ??
+            papers.first { $0.document == nil && $0.archivedAt == nil && $0.status == .queue }
     }
     mutating func open(_ id: UUID) {
         guard let i = papers.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else { return }
@@ -66,7 +68,8 @@ struct Archive {
     var index: URL { folder.appendingPathComponent("library.json") }
     func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".pdf") }
     func file(_ paper: Paper) -> URL {
-        paper.isArticle ? folder.appendingPathComponent(paper.id.uuidString + ".article") : url(paper.id)
+        if let format = paper.document { return folder.appendingPathComponent(paper.id.uuidString + "." + format.rawValue) }
+        return paper.isArticle ? folder.appendingPathComponent(paper.id.uuidString + ".article") : url(paper.id)
     }
     func load() throws -> Shelf {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

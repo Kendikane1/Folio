@@ -6,9 +6,11 @@ final class Library: ObservableObject {
     @Published private(set) var shelf = Shelf()
     @Published var error: String?
     @Published var reader: Paper?
+    @Published var showingDocuments = false
     @Published private(set) var resumeRequest = 0
     @Published var busy = false
     @Published var pending = 0
+    @Published var pendingDocuments = 0
     private let disk: Archive
     private let group: URL?
     private var writable = false
@@ -60,13 +62,17 @@ final class Library: ObservableObject {
     func handleWidget(_ url: URL) {
         guard url == Bridge.resumeURL else { return }
         resumeRequest &+= 1
+        showingDocuments = false
         if let current = shelf.current { open(current.id) }
         else { reader = nil }
     }
     func open(_ id: UUID) {
         guard let item = paper(id), item.archivedAt == nil else { error = "This item is no longer in your library."; return }
         if reader?.id == id { return }
-        if commit({ $0.open(id) }) { reader = paper(id) }
+        if commit({ $0.open(id) }) {
+            showingDocuments = item.document != nil
+            reader = paper(id)
+        }
     }
     func archive(_ id: UUID, now: Date = Date()) {
         guard let item = paper(id), item.archivedAt == nil else { return }
@@ -186,28 +192,36 @@ final class Library: ObservableObject {
         }
     }
     func cancel() { job?.cancel() }
-    private var inbox: [URL] {
+    private func inbox(documents: Bool) -> [URL] {
         guard let group, let dir = try? Bridge.inbox(group) else { return [] }
         return ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
-            .filter { ["pdf","link"].contains($0.pathExtension) && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
+            .filter { (documents ? ["document"] : ["pdf","link"]).contains($0.pathExtension) && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
     }
-    func refreshInbox() { pending = inbox.count }
-    func discardInbox() {
+    func refreshInbox() {
+        pending = inbox(documents: false).count
+        pendingDocuments = inbox(documents: true).count
+    }
+    func discardInbox(documents: Bool = false) {
         guard !busy else { return }
-        do { for url in inbox { try FileManager.default.removeItem(at: url) } }
+        do { for url in inbox(documents: documents) { try FileManager.default.removeItem(at: url) } }
         catch { self.error = error.localizedDescription }
         refreshInbox()
     }
-    func receive() {
+    func receive(documents: Bool = false) {
         guard !busy else { return }
         busy = true
         job = Task {
             defer { busy = false; job = nil; refreshInbox() }
             var failures: [String] = []
-            for item in inbox {
+            for item in inbox(documents: documents) {
                 do {
                     try Task.checkCancellation()
-                    let input: Intake = item.pathExtension == "pdf" ? .local(item) : .remote(try PaperLink(String(contentsOf: item, encoding: .utf8)))
+                    let input: Intake
+                    switch item.pathExtension {
+                    case "document": input = .sharedDocument(item)
+                    case "pdf": input = .local(item)
+                    default: input = .remote(try PaperLink(String(contentsOf: item, encoding: .utf8)))
+                    }
                     let result = try await input.prepare()
                     try Task.checkCancellation()
                     _ = try store(result)

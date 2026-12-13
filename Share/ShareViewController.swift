@@ -5,6 +5,7 @@ final class ShareViewController: UIViewController {
     private let status = UILabel()
     private let close = UIButton(type: .system)
     private var started = false
+    private var document = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -37,10 +38,15 @@ final class ShareViewController: UIViewController {
         started = true
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         guard let root = Bridge.group else { finish(ImportIssue.group); return }
+        document = providers.contains {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) &&
+                !$0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+        }
         Receiver.accept(providers, root: root) { [weak self] error in self?.finish(error) }
     }
     private func finish(_ error: Error?) {
-        status.text = error?.localizedDescription ?? "Saved to your inbox. Open Folio to import it."
+        let message = document ? "Open Folio → … → Documents to import this file." : "Saved to your inbox. Open Folio to import it."
+        status.text = error?.localizedDescription ?? message
         close.isHidden = false
         if error == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.done() } }
     }

@@ -5,7 +5,9 @@ struct ArticleReader: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     let paper: Paper
-    let source: URL
+    let source: URL?
+    @State private var styles: [DocumentText.Style] = []
+    private var label: String { paper.document?.label ?? "Article" }
     @AppStorage("readingSize") private var size = 19.0
     @AppStorage("readingTheme") private var theme = 0
     @State private var blocks: [Article.Block] = []
@@ -36,14 +38,18 @@ struct ArticleReader: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel("Library")
-                Text(source.host ?? "Article").font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
+                Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel(paper.document == nil ? "Library" : "Documents")
+                Text(source?.host ?? paper.byline).font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
                 Menu {
-                    Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
-                    Button { refresh() } label: { Label("Download figures", systemImage: "arrow.down.circle") }
-                        .disabled(fetching || blocks.isEmpty)
-                    Link(destination: source) { Label("Open original", systemImage: "safari") }
-                    ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                    if let source {
+                        Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
+                        Button { refresh() } label: { Label("Download figures", systemImage: "arrow.down.circle") }
+                            .disabled(fetching || blocks.isEmpty)
+                        Link(destination: source) { Label("Open original", systemImage: "safari") }
+                        ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                    } else {
+                        ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
+                    }
                     Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                     Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                 } label: { icon("ellipsis.circle") }.accessibilityLabel("Reading options")
@@ -51,9 +57,9 @@ struct ArticleReader: View {
             Divider()
             if failed {
                 ContentUnavailableView {
-                    Label("Article unavailable", systemImage: "newspaper")
+                    Label("Saved copy unavailable", systemImage: "newspaper")
                 } description: { Text("The offline copy couldn’t be read.") }
-                actions: { Link("Open original", destination: source) }
+                actions: { if let source { Link("Open original", destination: source) } }
             } else if blocks.isEmpty {
                 Spacer()
                 ProgressView()
@@ -77,7 +83,7 @@ struct ArticleReader: View {
                     }
                 } label: { icon("list.bullet") }.accessibilityLabel("Sections and highlights")
                 Spacer()
-                Text(fraction >= 0.999 ? "End of article" : "\(percent) · \(remaining) min left")
+                Text(fraction >= 0.999 ? (source == nil ? "End of document" : "End of article") : "\(percent) · \(remaining) min left")
                     .font(.subheadline.weight(.medium)).monospacedDigit()
                 Spacer()
                 Button { appearance = true } label: { icon("textformat.size") }.accessibilityLabel("Appearance")
@@ -98,14 +104,22 @@ struct ArticleReader: View {
             guard blocks.isEmpty else { return }
             let path = library.file(paper)
             do {
-                let article = try await Task.detached(priority: .userInitiated) {
-                    try JSONDecoder().decode(Article.self, from: Data(contentsOf: path))
-                }.value
-                guard !article.blocks.isEmpty else { throw ImportIssue.article }
                 fraction = paper.position.textFraction ?? 0
-                figures = article.figures ?? []
-                legacy = article.figures == nil || article.imagesRemoved == true
-                blocks = article.blocks
+                if let format = paper.document {
+                    let document = try await Task.detached(priority: .userInitiated) {
+                        try DocumentText(Data(contentsOf: path), format: format)
+                    }.value
+                    styles = document.styles
+                    blocks = document.blocks
+                } else {
+                    let article = try await Task.detached(priority: .userInitiated) {
+                        try JSONDecoder().decode(Article.self, from: Data(contentsOf: path))
+                    }.value
+                    guard !article.blocks.isEmpty else { throw ImportIssue.article }
+                    figures = article.figures ?? []
+                    legacy = article.figures == nil || article.imagesRemoved == true
+                    blocks = article.blocks
+                }
             } catch { failed = true }
         }
         .onChange(of: phase) { _, state in if state != .active { save() } }
@@ -127,8 +141,9 @@ struct ArticleReader: View {
                     Text("Sepia").tag(1)
                     Text("Night").tag(2)
                 }.pickerStyle(.segmented)
-                FigureOptions()
-                Text("Tap a figure to zoom. Hold a paragraph to highlight it. Interactive figures open on the original site.")
+                if source != nil { FigureOptions() }
+                Text(source == nil ? "Hold a passage to highlight or share it. Use the list button to jump to a heading or highlight." :
+                    "Tap a figure to zoom. Hold a paragraph to highlight it. Interactive figures open on the original site.")
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(24) }.presentationDetents([.height(420), .large]).presentationDragIndicator(.visible)
         }
@@ -136,7 +151,7 @@ struct ArticleReader: View {
             save()
             library.archive(paper.id)
         }
-        .confirmationDialog("Move this article to Finished?", isPresented: $finishing, titleVisibility: .visible) {
+        .confirmationDialog("Mark this read as finished?", isPresented: $finishing, titleVisibility: .visible) {
             Button("Mark as finished") { finish() }
         }
     }
@@ -146,11 +161,15 @@ struct ArticleReader: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 19) {
-                        Kicker("Article · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
-                        Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
-                        Text(paper.byline).font(.subheadline).foregroundStyle(.secondary)
-                        Link(destination: source) { Label("Open original", systemImage: "arrow.up.right.square") }
-                            .font(.footnote.weight(.medium))
+                        Kicker("\(label) · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
+                        if styles.first?.level != 1 {
+                            Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
+                        }
+                        if let source {
+                            Text(paper.byline).font(.subheadline).foregroundStyle(.secondary)
+                            Link(destination: source) { Label("Open original", systemImage: "arrow.up.right.square") }
+                                .font(.footnote.weight(.medium))
+                        }
                         Divider()
                         if fetching { ProgressView("Saving figures…") }
                         else if legacy {
@@ -198,7 +217,7 @@ struct ArticleReader: View {
     }
 
     private func refresh() {
-        guard !fetching else { return }
+        guard let source, !fetching else { return }
         fetching = true
         Task {
             defer { fetching = false }
@@ -218,15 +237,21 @@ struct ArticleReader: View {
         let heading = block.kind == .heading
         let caption = block.kind == .caption
         let code = block.kind == .code
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if block.kind == .list { Text("•").foregroundStyle(.secondary) }
-            Text(block.attributed)
-                .font(.system(size: size * (heading ? 1.24 : caption || code ? 0.82 : 1),
-                              weight: heading ? .semibold : .regular, design: code ? .monospaced : .serif))
-                .italic(block.kind == .quote).lineSpacing(size * 0.31)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(ink.opacity(caption ? 0.72 : 1))
-                .accessibilityAddTraits(heading ? .isHeader : [])
+        return Group {
+            if styles.indices.contains(i) {
+                DocumentPassage(style: styles[i], kind: block.kind, size: size)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if block.kind == .list { Text("•").foregroundStyle(.secondary) }
+                    Text(block.attributed)
+                        .font(.system(size: size * (heading ? 1.24 : caption || code ? 0.82 : 1),
+                                      weight: heading ? .semibold : .regular, design: code ? .monospaced : .serif))
+                        .italic(block.kind == .quote).lineSpacing(size * 0.31)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(ink.opacity(caption ? 0.72 : 1))
+                        .accessibilityAddTraits(heading ? .isHeader : [])
+                }
+            }
         }
         .padding(.leading, block.kind == .quote ? 14 : 0)
         .padding(.top, heading ? 10 : 0)

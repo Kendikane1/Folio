@@ -163,7 +163,8 @@ struct ManagementView: View {
 
     private func storageList(_ items: [StorageEntry]) -> some View {
         let total = items.reduce(0) { $0 + ($1.bytes ?? 0) }
-        let pdf = items.filter { !$0.paper.isArticle }.reduce(0) { $0 + ($1.bytes ?? 0) }
+        let pdf = items.filter { !$0.paper.isArticle && $0.paper.document == nil }.reduce(0) { $0 + ($1.bytes ?? 0) }
+        let documents = items.filter { $0.paper.document != nil }.reduce(0) { $0 + ($1.bytes ?? 0) }
         let pictures = items.reduce(0) { $0 + $1.reclaimable }
         return List {
             Section {
@@ -173,12 +174,14 @@ struct ManagementView: View {
                         let unit = frame.size.width / CGFloat(max(1, total))
                         HStack(spacing: 0) {
                             Color.accent(scheme == .dark).frame(width: unit * CGFloat(pdf))
-                            Color.blue.frame(width: unit * CGFloat(max(0, total - pdf - pictures)))
+                            Color.blue.frame(width: unit * CGFloat(max(0, total - pdf - pictures - documents)))
+                            Color.purple.frame(width: unit * CGFloat(documents))
                             Color.saffron.frame(width: unit * CGFloat(pictures))
                         }
                     }.frame(height: 10).background(.quaternary).clipShape(Capsule()).accessibilityHidden(true)
                     share("PDFs", pdf, .accent(scheme == .dark))
-                    share("Article text and links", max(0, total - pdf - pictures), .blue)
+                    share("Article text and links", max(0, total - pdf - pictures - documents), .blue)
+                    if documents > 0 { share("Documents", documents, .purple) }
                     share("Downloaded figures", pictures, .saffron)
                 }.padding(.vertical, 8)
             } footer: {
@@ -194,7 +197,7 @@ struct ManagementView: View {
                                 Spacer()
                                 Text(item.bytes.map(size) ?? "Unavailable").font(.subheadline).monospacedDigit()
                             }
-                            Text((item.paper.isArticle ? "Article" : "PDF") + (item.paper.archivedAt == nil ? "" : " · Archived"))
+                            Text((item.paper.document?.label ?? (item.paper.isArticle ? "Article" : "PDF")) + (item.paper.archivedAt == nil ? "" : " · Archived"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if item.reclaimable > 0 {
                                 Button { clearing = item } label: {

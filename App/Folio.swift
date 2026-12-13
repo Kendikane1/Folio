@@ -31,11 +31,13 @@ struct Root: View {
         ZStack {
             Color.surface(scheme == .dark).ignoresSafeArea()
             if let paper = library.reader {
-                if let source = paper.source {
-                    ArticleReader(paper: paper, source: source).id(paper.id)
+                if paper.isArticle || paper.document != nil {
+                    ArticleReader(paper: paper, source: paper.source).id(paper.id)
                 } else {
                     Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
                 }
+            } else if library.showingDocuments {
+                DocumentsView()
             } else {
                 Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
             }
@@ -178,6 +180,7 @@ struct Bookshelf: View {
                 }.accessibilityLabel(searching ? "Close search" : "Search library")
             }
             Menu {
+                Button { library.showingDocuments = true } label: { Label("Documents", systemImage: "doc.text") }
                 Button { management = .archive } label: { Label("Archive", systemImage: "archivebox") }
                 Button { management = .storage } label: { Label("Storage", systemImage: "internaldrive") }
             } label: {
@@ -196,7 +199,7 @@ struct Bookshelf: View {
                 Text("A few pages\nat a time.").font(.system(size: 37, weight: .medium, design: .serif))
                     .foregroundStyle(Color.paper).fixedSize(horizontal: false, vertical: true)
                 Button { adding = true } label: {
-                    Label(library.shelf.papers.isEmpty ? "Add your first read" : "Add a read", systemImage: "plus").font(.subheadline.weight(.semibold))
+                    Label(library.shelf.papers.contains(where: { $0.document == nil }) ? "Add a read" : "Add your first read", systemImage: "plus").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18).padding(.vertical, 14).foregroundStyle(Color.spruce).background(Color.paper, in: Capsule())
                 }.padding(.top, 18)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(25).background { CoverBackground() }.clipShape(.rect(cornerRadius: 26))
@@ -304,7 +307,8 @@ struct MiniCover: View {
             choices[Int(paper.hash.utf8.first ?? 0) % choices.count]
             Leaves().offset(x: 8, y: 18)
             Group {
-                if paper.isArticle { Image(systemName: "newspaper").font(.title2) }
+                if paper.document != nil { Image(systemName: "doc.text") }
+                else if paper.isArticle { Image(systemName: "newspaper").font(.title2) }
                 else { Text(String(paper.title.prefix(1))).font(.system(size: 26, design: .serif)) }
             }.foregroundStyle(Color.paper).padding(8)
         }.frame(width: 56, height: 76).clipShape(.rect(cornerRadius: 6)).accessibilityHidden(true)

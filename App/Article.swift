@@ -30,11 +30,7 @@ struct Article: Codable {
         return (paper, try JSONEncoder().encode(body))
     }
 
-    private static func parse(_ data: Data, url: URL) throws -> (Paper, Article, [ArticleArt]) {
-        guard (1...maxBytes).contains(data.count), url.scheme == "https", let host = url.host,
-              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw ImportIssue.article }
-        parts.fragment = nil
-        let source = parts.url ?? url
+    private static func withDOM<T>(_ data: Data, read: (xmlNodePtr) throws -> T) throws -> T {
         let options = HTML_PARSE_RECOVER.rawValue | HTML_PARSE_NONET.rawValue |
                       HTML_PARSE_NOERROR.rawValue | HTML_PARSE_NOWARNING.rawValue
         let doc = data.withUnsafeBytes { bytes in
@@ -44,9 +40,27 @@ struct Article: Codable {
         guard let doc else { throw ImportIssue.article }
         defer { xmlFreeDoc(doc) }
         guard let root = xmlDocGetRootElement(doc) else { throw ImportIssue.article }
+        return try read(root)
+    }
+
+    static func localHTML(_ data: Data) throws -> [Block] {
+        try withDOM(data) { root in
+            let parser = ArticleParser(source: nil)
+            try parser.scan(root)
+            return try parser.read().blocks
+        }
+    }
+
+    private static func parse(_ data: Data, url: URL) throws -> (Paper, Article, [ArticleArt]) {
+        guard (1...maxBytes).contains(data.count), url.scheme == "https", let host = url.host,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw ImportIssue.article }
+        parts.fragment = nil
+        let source = parts.url ?? url
         let parser = ArticleParser(source: source)
-        try parser.scan(root)
-        let body = try parser.read()
+        let body = try withDOM(data) { root in
+            try parser.scan(root)
+            return try parser.read()
+        }
         let words = body.blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         let title = [parser.heading, parser.social, parser.title, site].first { !$0.isEmpty } ?? site
@@ -61,7 +75,7 @@ struct Article: Codable {
 
 private final class ArticleParser {
     typealias Node = xmlNodePtr
-    let source: URL
+    let source: URL?
     var heading = "", social = "", title = "", author = ""
     var body: Node?, main: Node?, content: Node?
     var articles: [Node] = []
@@ -74,7 +88,7 @@ private final class ArticleParser {
     private let noise = try! NSRegularExpression(pattern:
         #"(?i)(?:^|[ _-])(comments?|related|sidebar|newsletter|subscribe|share|sharing|social|footer|cookie|advertisement|promo|breadcrumb|navigation|anim-stage|anim-bar|eq-narrow)(?:$|[ _-])"#)
 
-    init(source: URL) { self.source = source }
+    init(source: URL?) { self.source = source }
 
     func name(_ node: Node) -> String { String(cString: node.pointee.name) }
     func prop(_ node: Node, _ key: String) -> String? {
@@ -127,6 +141,7 @@ private final class ArticleParser {
             throw ImportIssue.article
         }
         try collect(root)
+        if source == nil { return Article(blocks: blocks) }
         let originalCount = blocks.count
         if let i = blocks.firstIndex(where: { $0.kind == .heading && $0.text == heading }), i < 4 {
             blocks.removeFirst(i + 1)
@@ -147,7 +162,7 @@ private final class ArticleParser {
     func collect(_ node: Node) throws {
         guard node.pointee.type == XML_ELEMENT_NODE, !picture(node), !ignored(node) else { return }
         try Task.checkCancellation()
-        if name(node) == "figure" {
+        if name(node) == "figure", let source {
             let previous = figureURL
             var parts = URLComponents(url: source, resolvingAgainstBaseURL: false)
             parts?.fragment = prop(node, "id")
@@ -165,6 +180,7 @@ private final class ArticleParser {
         switch name(node) {
         case "h1","h2","h3","h4","h5","h6": kind = .heading
         case "p": kind = .paragraph
+        case "tr" where source == nil: kind = .paragraph
         case "li": kind = .list
         case "pre": kind = .code
         case "blockquote": kind = .quote
@@ -191,6 +207,7 @@ private final class ArticleParser {
             }
             guard item.pointee.type == XML_ELEMENT_NODE, !picture(item), !ignored(item) else { return }
             let tag = name(item)
+            if source == nil, (tag == "td" || tag == "th"), !text.isEmpty { text += " · " }
             if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
             if tag == "a", let path = prop(item, "href"), !path.hasPrefix("#"),
                let dest = URL(string: path, relativeTo: source)?.absoluteURL, dest.scheme == "https",
@@ -214,7 +231,7 @@ private extension ArticleParser {
         let tag = name(node)
         let stage = prop(node, "class")?.split(separator: " ").contains("anim-stage") == true
         guard ["img", "svg", "video", "canvas"].contains(tag) || stage else { return false }
-        guard art.count < 40, prop(node, "aria-hidden") != "true", prop(node, "hidden") == nil else { return true }
+        guard let source, art.count < 40, prop(node, "aria-hidden") != "true", prop(node, "hidden") == nil else { return true }
         if stage { children(node) { if $0.pointee.type == XML_ELEMENT_NODE { _ = picture($0) } }; return true }
         for key in ["width", "height"] {
             if let value = prop(node, key), let length = Int(value), length < 48 { return true }

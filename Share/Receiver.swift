@@ -13,14 +13,19 @@ enum Receiver {
                 } catch { Task { @MainActor in finish(error) } }
             }
         } else if let link = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }) {
-            link.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { value, error in
+            let type: UTType = link.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : .url
+            link.loadItem(forTypeIdentifier: type.identifier, options: nil) { value, error in
                 do {
                     let url: URL
                     if let native = value as? URL { url = native }
                     else if let data = value as? Data, let decoded = URL(dataRepresentation: data, relativeTo: nil) { url = decoded }
                     else if let string = value as? String, let decoded = URL(string: string) { url = decoded }
                     else { throw error ?? ImportIssue.invalidLink }
-                    if url.isFileURL { try Self.stagePDF(url, root: root) }
+                    if url.isFileURL, DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil {
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        try SharedDocument.read(url).stage(in: root)
+                    } else if url.isFileURL { try Self.stagePDF(url, root: root) }
                     else {
                         let paper = try PaperLink(url.absoluteString)
                         try Transfer.stage(Data(paper.pdf.absoluteString.utf8), file: false, in: root)

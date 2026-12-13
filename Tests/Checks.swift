@@ -47,6 +47,9 @@ struct Checks {
             ([["public.url"], ["public.plain-text"]], true),
             ([["com.adobe.pdf", "public.file-url"]], true),
             ([["public.file-url"]], false),
+            ([["net.daringfireball.markdown", "public.file-url"]], true),
+            ([["public.plain-text", "public.file-url"]], true),
+            ([["public.plain-text"]], false),
             ([["public.jpeg", "public.file-url"]], false),
             ([["com.adobe.pdf"], ["com.adobe.pdf"]], false)
         ]
@@ -419,6 +422,112 @@ struct Checks {
             try expect(media.contains { $0.anchor == 0 && hasInk($0.bitmap(nil, pixels: 600)) }, "Save and reload the article cover image")
             again.remove(post.id)
         }
+        let handoff = root.appendingPathComponent("HANDOFF.md")
+        let markdown = """
+        # Index handoff
+
+        Read the **plan** and [notes](https://example.org/notes). Ignore [local](file:example) links.
+
+        ## Follow-up
+
+        - [x] Saved
+        - [ ] Test
+            - Nested
+
+        1. Start
+        2. Finish
+
+        > A short quote
+
+        ```swift
+        let key = "value"
+        ```
+
+        | State | Count |
+        | --- | --- |
+        | Ready | 12 |
+
+        ![Diagram](https://example.org/diagram.png)
+        """
+        let original = Data(markdown.utf8)
+        try original.write(to: handoff)
+        let localDocument = try await Intake.local(handoff).prepare()
+        let parsed = try DocumentText(original, format: .md)
+        try expect(localDocument.0.title == "Index handoff" && localDocument.0.byline == "HANDOFF.md" &&
+                   localDocument.1 == original, "Import a local Markdown handoff without changing its bytes")
+        try expect(parsed.blocks.filter { $0.kind == .heading }.map(\.text) == ["Index handoff", "Follow-up"] &&
+                   parsed.styles.contains { $0.level == 2 }, "Retain a navigable heading hierarchy")
+        let styles = parsed.styles
+        try expect(styles.filter { $0.depth > 0 }.map(\.marker) == ["☑", "☐", "•", "1.", "2."] &&
+                   styles.contains { $0.depth == 2 }, "Render task markers, numbering and nested lists")
+        try expect(parsed.blocks.contains { $0.kind == .quote && $0.text == "A short quote" } &&
+                   parsed.blocks.contains { $0.kind == .code && $0.text.contains("let key") } &&
+                   styles.contains { $0.table.count == 2 && $0.table.last?.count == 2 }, "Keep quotes, fenced code and table cells")
+        let runs = styles.flatMap { $0.text.runs.map { ($0.inlinePresentationIntent, $0.link) } }
+        try expect(runs.contains { $0.0?.contains(.stronglyEmphasized) == true } &&
+                   runs.compactMap { $0.1?.absoluteString } == ["https://example.org/notes"] &&
+                   parsed.blocks.last?.text == "Diagram", "Keep emphasis and HTTPS links, with local links and image URLs inactive")
+        let docsGroup = root.appendingPathComponent("document-group")
+        try FileManager.default.createDirectory(at: docsGroup, withIntermediateDirectories: true)
+        let docsFolder = root.appendingPathComponent("documents")
+        let docs = Library(folder: docsFolder, group: docsGroup)
+        let handoffItem = try docs.store(localDocument)
+        docs.open(handoffItem.id)
+        try expect(docs.showingDocuments && docs.shelf.current == nil && docs.shelf.active.isEmpty &&
+                   Bridge.snapshot(at: docsGroup) == nil, "A documents-only library leaves the paper widget empty")
+        let reference = try docs.store(prepared)
+        docs.open(reference.id)
+        let oldWidget = Bridge.snapshot(at: docsGroup)
+        docs.open(handoffItem.id)
+        docs.commit { $0.save(handoffItem.id, Position(textFraction: 0.52), text: true) }
+        docs.update(handoffItem.id) { $0.marks = [Mark(text: parsed.blocks[1].text, index: 1, rects: [])] }
+        let relaunched = Library(folder: docsFolder, group: docsGroup)
+        try expect(relaunched.shelf.documents.first?.marks.first?.index == 1 &&
+                   relaunched.shelf.documents.first?.position.textFraction == 0.52 &&
+                   (try Data(contentsOf: relaunched.file(handoffItem))) == original, "Reopen the offline document with progress and highlights")
+        try expect(relaunched.shelf.scoped(.all).papers.map(\.id) == [reference.id] &&
+                   relaunched.shelf.scoped(.papers).papers.count == 1 && relaunched.shelf.scoped(.articles).papers.isEmpty &&
+                   oldWidget?.id == reference.id && Bridge.snapshot(at: docsGroup) == oldWidget, "Reading a document never replaces the active paper or widget")
+        relaunched.open(handoffItem.id)
+        relaunched.handleWidget(Bridge.resumeURL)
+        try expect(relaunched.reader?.id == reference.id && !relaunched.showingDocuments, "Widget navigation leaves Documents and opens the paper")
+        relaunched.archive(handoffItem.id)
+        try expect(relaunched.shelf.documents.isEmpty && relaunched.shelf.archived.count == 1, "Archive documents separately from the active list")
+        relaunched.restore(handoffItem.id)
+        try expect(try relaunched.store(localDocument).id == handoffItem.id && relaunched.shelf.documents.count == 1 &&
+                   relaunched.shelf.active.count == 1, "Restore to Documents and deduplicate identical imports")
+        relaunched.remove(handoffItem.id)
+        try expect(!FileManager.default.fileExists(atPath: relaunched.file(handoffItem).path) &&
+                   FileManager.default.fileExists(atPath: handoff.path), "Remove only Folio’s document copy")
+        let sharedFile = NSItemProvider(item: handoff as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        let issue = await send(sharedFile)
+        again.refreshInbox()
+        try expect(issue == nil && again.pendingDocuments == 1 && again.pending == 0, "Route a shared Markdown file to the documents inbox")
+        again.discardInbox()
+        again.receive(documents: true)
+        while again.busy { try await Task.sleep(for: .milliseconds(20)) }
+        try expect(again.pendingDocuments == 0 && again.shelf.documents.first?.byline == "HANDOFF.md" &&
+                   again.shelf.current == nil, "Keep document shares when clearing the regular inbox and import into Documents")
+        if let shared = again.shelf.documents.first { again.remove(shared.id) }
+        let report = """
+        <html><body><h1>Report</h1><p>Ready for review. <a href="local.txt">Local</a></p>
+        <script>ignored()</script><img src="https://example.org/ignored.png">
+        <table><tr><td>Checks</td><td>Passed</td></tr></table></body></html>
+        """
+        let reportBody = try DocumentText(Data(report.utf8), format: .html)
+        try expect(reportBody.blocks.map(\.text) == ["Report", "Ready for review. Local", "Checks · Passed"] &&
+                   reportBody.blocks.flatMap(\.links).isEmpty, "Extract a short static HTML report without scripts, images or local links")
+        for format in [DocumentFormat.txt, .log, .yaml, .yml, .json, .jsonl] {
+            let snippet = "  key: 9007199254740993\n  second line"
+            let layout = try DocumentText(Data(snippet.utf8), format: format)
+            try expect(layout.blocks.first?.text == snippet && layout.blocks.first?.kind == (format == .txt ? .paragraph : .code),
+                       "Preserve indentation and characters in ." + format.rawValue)
+        }
+        try expect((try? DocumentText(Data([0, 1, 2]), format: .txt)) == nil &&
+                   (try? DocumentText(Data([255]), format: .md)) == nil &&
+                   (try? DocumentText(Data("   ".utf8), format: .txt)) == nil &&
+                   (try? DocumentText(Data(repeating: 65, count: 512_001), format: .md)) == nil,
+                   "Reject binary, invalid UTF-8, empty and oversized text")
         let broken = Archive(folder: local)
         try Data("invalid".utf8).write(to: broken.index)
         let safe = Library(folder: local, group: group)

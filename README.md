@@ -8,6 +8,18 @@ Built with SwiftUI, PDFKit and WidgetKit for iOS 17 or later. Reading requires n
 
 [Build and run](#build-and-run) · [Verification record](docs/verification.md) · [Privacy](#privacy)
 
+## Read a handoff or local report
+
+Go to **… → Documents** in the library and tap **+** to choose a file. Try the [sample Markdown handoff](docs/examples/handoff.md). If Files offers **Save to Folio** for a document, shared files wait under **Documents → Import shared documents**. This inbox is separate from shared papers and articles.
+
+- Markdown (`.md`, `.markdown`) supports headings, emphasis, HTTPS links, lists, checkboxes, quotes, code blocks and tables. Checkboxes are read-only. Wide tables scroll sideways.
+- Plain text (`.txt`) keeps paragraph breaks. JSON, JSONL, YAML, YML and LOG files use monospaced text with their original indentation. Static HTML and HTM reports use text extraction. Scripts, external assets, interactive elements and complex layouts are omitted.
+- Use **AA** for type size and theme, hold a passage to highlight it, and use the list button to jump between headings and highlights. Folio remembers your position offline.
+
+Documents have their own search and stay off the main shelf and widgets. They count toward **Storage** and can use the same 14-day **Archive**. Folio copies each file. Later edits in Files require a new import. Identical bytes with the same extension reopen the saved copy. Changed content creates another copy.
+
+Use UTF-8 files up to 512 KB. The reader limits documents to 2,500 blocks and Markdown tables to 500 rows including the header and 32 columns. Embedded images are not fetched. Relative links and local paths remain inactive. Use **Share original** to access the complete file.
+
 ## Read an article
 
 Tap **+**, paste an HTTPS article URL and choose **Save link**. Folio saves readable text and supported illustrations on your device for offline reading.
@@ -103,7 +115,7 @@ With a [Personal Team](https://developer.apple.com/help/account/basics/about-you
 
 ## Privacy
 
-Folio stores PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
+Folio stores imported document files and filenames, PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
 Importing an arXiv ID contacts arXiv for the paper and citation. Other links contact the hosting site and may redirect. Saving an article or choosing **Download figures** may request images from that site. Reading the saved copy requires no image requests. Saved URLs can include sensitive query parameters. Check them before sharing. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
 
@@ -112,6 +124,7 @@ Importing an arXiv ID contacts arXiv for the paper and citation. Other links con
 | Area | Entry points |
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
+| Documents | [Library and layout](App/Documents.swift), [Markdown and text parsing](App/DocumentText.swift) |
 | Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |
 | Archive and storage | [Management screens and file measurements](App/Management.swift), [expiry and restoration](App/Library.swift) |
 | Figures | [Article artwork](App/ArticleArt.swift), [PDF regions](App/PageArt.swift), [gallery and viewer](App/Figures.swift) |
