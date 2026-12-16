@@ -1,5 +1,26 @@
 # Verification record
 
+## Build 10 · Equations and document structure · 16 December 2026
+
+<img src="math-light.png" width="240" alt="Quadratic formula and Gaussian integral in light mode"> <img src="math-dark.png" width="240" alt="The same equations in dark mode">
+
+These iPhone 15 Pro simulator previews use the [sample Markdown](../App/SimulatorFixture.swift) on iOS 26.5. A visual check covered inline symbols, a fraction, a square root and integral limits in both appearances. An initial layout clipped a long summation. The revised layout measures the equation before centring it. [The swipe test](../Tests/FolioUITests.swift) checks that a wide equation moves horizontally.
+
+On macOS 26.3 with Xcode 26.6 and a reused module cache, the [offline checks](results/math-offline.txt) passed 147 assertions and [the run with live sources](results/math-network.txt) passed 163. The linked files are excerpts. Run `Tests/check.sh` and `Tests/check.sh --network` from the repository root. The macOS suite checks source parsing and preservation. Rendering is exercised on iOS.
+
+To repeat the simulator checks, set `FOLIO_SIMULATOR_UDID` to a simulator identifier from `xcrun simctl list devices available` and run the following.
+
+```sh
+xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug \
+  -destination "platform=iOS Simulator,id=$FOLIO_SIMULATOR_UDID" \
+  -parallel-testing-enabled NO \
+  -only-testing:FolioUITests/FolioUITests/testMathReader \
+  -only-testing:FolioUITests/FolioUITests/testWideEquations \
+  -only-testing:FolioUITests/FolioUITests/testImageDocument test
+```
+
+All three passed. A clean unsigned Release build using the [resolved dependency](../Folio.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) included the math font, licence and both extensions. The [public post check](#public-photo-post-check) reopened [eight page images with text](results/math-photo-post.txt) and counted 40 regions including charts and formula candidates. The count does not establish recognition accuracy. Confirm numbers and symbols against the page. The paired iPhone reported build 10 after installation. Visual and gesture checks used the simulator.
+
 ## Build 9 · Image documents and renaming · 16 December 2026
 
 The [offline suite](../Tests/Checks.swift) generates two labelled images, hands them to the share receiver and reads the stored transcript in order. It checks the page count after PDF export and confirms that archive expiry removes the saved file. Separate fixtures exercise title changes, missing pages and unrelated replies. Run `Tests/check.sh` on macOS for the [138-check offline run](results/image-documents-offline.txt) or `Tests/check.sh --network` for the [154-check run with live sources](results/image-documents-regression.txt). These records are excerpts. Both runs used a persistent compiler module cache on Apple silicon, macOS 26.3 and Xcode 26.6.

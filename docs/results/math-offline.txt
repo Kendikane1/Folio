@@ -1,0 +1,10 @@
+PASS  Preserve delimiters, scripts and matrix rows through Markdown
+PASS  Separate inline and display math without removing prose styles
+PASS  Preserve table formulas and fenced code
+PASS  Keep currency and unfinished formulas literal
+PASS  Decline unbalanced, excessive and external commands
+PASS  Recognise a standalone fraction without interpreting ordinary backslashes
+PASS  Extract a single TeX source from annotated HTML and skip executable scripts
+PASS  Restore headings and bullets without changing block indices
+PASS  Keep printed equations separate from TeX and prices
+147 checks passed

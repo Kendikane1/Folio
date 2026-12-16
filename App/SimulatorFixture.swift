@@ -53,6 +53,41 @@ extension Library {
             db.showingDocuments = true
             db.add(.markdown(link))
         }
+        if ProcessInfo.processInfo.environment["FOLIO_UI_MATH"] == "1" {
+            db.showingDocuments = true
+            db.add(.markdown(#"""
+            # A quadratic equation
+
+            If \(a \ne 0\), the roots of $ax^2 + bx + c = 0$ are
+
+            \[
+            x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}.
+            \]
+
+            ## A Gaussian integral
+
+            $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$
+
+            The **first moment** is $\mu_1$ and the variance is $\sigma^2$. A ticket costs $5 or $10.
+            """#))
+        }
+        if ProcessInfo.processInfo.environment["FOLIO_UI_MATH"] == "2" {
+            db.showingDocuments = true
+            db.add(.markdown(#"""
+            # Linear algebra
+
+            \begin{aligned}
+            f(x)&=x^2+2x+1\\
+                &=(x+1)^2
+            \end{aligned}
+
+            $$A = \begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}$$
+
+            $$\sum_{i=1}^{n} (x_i-\bar{x})^2 = \sum_{i=1}^{n} x_i^2 - 2\bar{x} \sum_{i=1}^{n} x_i + n\bar{x}^2$$
+
+            Inline code `$a_i$` and unsupported $\unknown{x}$ stay literal.
+            """#))
+        }
         return db
     }
 }

@@ -1,0 +1,13 @@
+PASS  Route shared post URL to Documents
+PASS  Open one saved document and clear its pending share
+PASS  Reopen 8 pages with the canonical source
+PASS  Decode page 1, 407 recognised words
+PASS  Decode page 2, 476 recognised words
+PASS  Decode page 3, 401 recognised words
+PASS  Decode page 4, 400 recognised words
+PASS  Decode page 5, 344 recognised words
+PASS  Decode page 6, 346 recognised words
+PASS  Decode page 7, 533 recognised words
+PASS  Decode page 8, 429 recognised words
+Detail crops 40 saved bytes 3046287
+11 checks passed

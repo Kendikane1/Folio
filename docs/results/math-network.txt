@@ -1,0 +1,7 @@
+PASS  Live focus retains title, abstract and closing words
+PASS  Live focus suppresses email, stamp and contribution notes
+PASS  Stage blog URL with the share receiver
+PASS  Import Plato’s Key from the shared inbox
+PASS  Live arXiv PDF + metadata
+PASS  Remote matches offline
+163 checks passed

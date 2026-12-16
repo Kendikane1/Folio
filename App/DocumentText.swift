@@ -75,8 +75,10 @@ struct DocumentText {
     }
 
     private mutating func markdown(_ source: String) throws {
-        let parsed = try AttributedString(markdown: source, options: .init(interpretedSyntax: .full,
-                                                                          failurePolicy: .returnPartiallyParsedIfPossible))
+        let shield = MathSource.Shield(source)
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full,
+            failurePolicy: .returnPartiallyParsedIfPossible)
+        let parsed = try AttributedString(markdown: shield.markdown, options: options)
         // One intent may span many inline runs. Keep an entire table
         // together so each cell remains aligned with its column.
         var previous: Int?
@@ -109,9 +111,10 @@ struct DocumentText {
                     }
                 }
             }
-            var fragment = AttributedString(String(parsed[run.range].characters))
-            fragment.inlinePresentationIntent = run.inlinePresentationIntent
-            if let url = run.link, url.scheme == "https", url.host != nil, url.user == nil, url.password == nil {
+            var fragment = shield.restore(String(parsed[run.range].characters))
+            fragment.inlinePresentationIntent = kind == .code ? .code : run.inlinePresentationIntent
+            if let target = run.link, let url = URL(string: String(shield.restore(target.absoluteString).characters)),
+               url.scheme == "https", url.host != nil, url.user == nil, url.password == nil {
                 fragment.link = url
             }
             var row: Int?, column = 0

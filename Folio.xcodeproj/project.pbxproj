@@ -39,11 +39,15 @@
 		34529E7030FF1EA3504C1D55 /* PhotoPost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B0B48428FDDD66B62D02AD /* PhotoPost.swift */; };
 		244C0861F07BFC642CE57244 /* ImageDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */; };
 		6F9CA6AF31CDD7996C083C57 /* DocumentText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A380172BE4C77CE3775B04A /* DocumentText.swift */; };
+		B7146E18251BB10F2AA3662E /* MathSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95F298A379BF8BA378C661CC /* MathSource.swift */; };
+		D44274CDF5C9881A49B337A9 /* MathText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A0F334869024ACB107C9B0 /* MathText.swift */; };
 		5526FA088F11F5FD7D188C01 /* Management.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E438BDF03C23EF116BE4A2 /* Management.swift */; };
 		A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA02 /* Collections.swift */; };
 		A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */; };
 		A09413FDC9AE780BFA309A90 /* Article.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C590ABEE9D5FB45679CBA00 /* Article.swift */; };
 		F146C93BA6F02F687581E1D0 /* SimulatorFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590034BA3012CE3ECD317D18 /* SimulatorFixture.swift */; };
+		DACB911105AF38A44768CDEA /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = DACB911105AF38A44768CDEB /* SwiftMath */; };
+		DACB911105AF38A44768CDEE /* SwiftMathLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = DACB911105AF38A44768CDED /* SwiftMathLicense.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -112,6 +116,8 @@
 		10B0B48428FDDD66B62D02AD /* PhotoPost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoPost.swift; sourceTree = "<group>"; };
 		C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImageDocument.swift; sourceTree = "<group>"; };
 		8A380172BE4C77CE3775B04A /* DocumentText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DocumentText.swift; sourceTree = "<group>"; };
+		95F298A379BF8BA378C661CC /* MathSource.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MathSource.swift; sourceTree = "<group>"; };
+		C0A0F334869024ACB107C9B0 /* MathText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MathText.swift; sourceTree = "<group>"; };
 		41E438BDF03C23EF116BE4A2 /* Management.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Management.swift; sourceTree = "<group>"; };
 		5C590ABEE9D5FB45679CBA02 /* Collections.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
 		5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArticleReader.swift; sourceTree = "<group>"; };
@@ -126,6 +132,7 @@
 		E6C46B05B5B9F162CE6F0CEF /* Reader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
 		F2C05C18E0F8746A556922EC /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		FBC8C0E2BFDA7DA06722D946 /* Checks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Checks.swift; sourceTree = "<group>"; };
+		DACB911105AF38A44768CDED /* SwiftMathLicense.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = SwiftMathLicense.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -141,6 +148,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DACB911105AF38A44768CDEA /* SwiftMath in Frameworks */,
 				A1F5E3251AFDB61101736846 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -259,7 +267,10 @@
 				864632C9BAE2332CFA42B7C4 /* ImageReader.swift */,
 				10B0B48428FDDD66B62D02AD /* PhotoPost.swift */,
 				C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */,
+				DACB911105AF38A44768CDED /* SwiftMathLicense.txt */,
 				8A380172BE4C77CE3775B04A /* DocumentText.swift */,
+				95F298A379BF8BA378C661CC /* MathSource.swift */,
+				C0A0F334869024ACB107C9B0 /* MathText.swift */,
 				41E438BDF03C23EF116BE4A2 /* Management.swift */,
 				5C590ABEE9D5FB45679CBA02 /* Collections.swift */,
 				5C590ABEE9D5FB45679CBA01 /* ArticleReader.swift */,
@@ -324,6 +335,9 @@
 				10849B4FC691166E95823DB0 /* PBXTargetDependency */,
 			);
 			name = Folio;
+			packageProductDependencies = (
+				DACB911105AF38A44768CDEB /* SwiftMath */,
+			);
 			productName = Folio;
 			productReference = C60C1DCE573A405A43BF8B98 /* Folio.app */;
 			productType = "com.apple.product-type.application";
@@ -382,6 +396,9 @@
 			);
 			mainGroup = A92F021A81DB59786E6E799D;
 			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				DACB911105AF38A44768CDEC /* SwiftMath */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AC4315500B4C46FA26BE3612 /* Products */;
 			projectDirPath = "";
@@ -414,6 +431,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DACB911105AF38A44768CDEE /* SwiftMathLicense.txt in Resources */,
 				DB2B43F28102BE20FA9138E2 /* Assets.xcassets in Resources */,
 				808CE02FF04377B0446EA4E8 /* PrivacyInfo.xcprivacy in Resources */,
 			);
@@ -476,6 +494,8 @@
 				34529E7030FF1EA3504C1D55 /* PhotoPost.swift in Sources */,
 				244C0861F07BFC642CE57244 /* ImageDocument.swift in Sources */,
 				6F9CA6AF31CDD7996C083C57 /* DocumentText.swift in Sources */,
+				B7146E18251BB10F2AA3662E /* MathSource.swift in Sources */,
+				D44274CDF5C9881A49B337A9 /* MathText.swift in Sources */,
 				5526FA088F11F5FD7D188C01 /* Management.swift in Sources */,
 				A09413FDC9AE780BFA309A92 /* Collections.swift in Sources */,
 				A09413FDC9AE780BFA309A91 /* ArticleReader.swift in Sources */,
@@ -509,6 +529,22 @@
 		};
 /* End PBXTargetDependency section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		DACB911105AF38A44768CDEC /* SwiftMath */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mgriebling/SwiftMath.git";
+			requirement = {kind = exactVersion; version = 1.8.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DACB911105AF38A44768CDEB /* SwiftMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DACB911105AF38A44768CDEC /* SwiftMath */;
+			productName = SwiftMath;
+		};
+/* End XCSwiftPackageProductDependency section */
+
 /* Begin XCBuildConfiguration section */
 		1E10A0B64CBF2BCD488D4328 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -517,7 +553,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -541,7 +577,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -563,7 +599,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Share/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -587,7 +623,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -612,7 +648,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -789,7 +825,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";

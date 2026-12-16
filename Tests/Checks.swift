@@ -624,6 +624,62 @@ struct Checks {
         again.archive(scan.id)
         again.expireArchive(now: Date().addingTimeInterval(15 * 86_400))
         try expect(!FileManager.default.fileExists(atPath: paths.path), "Expire image pages and transcript together")
+        func equations(_ value: AttributedString) -> [MathSource.Formula] {
+            MathSource.parts(value).compactMap { if case .equation(let item) = $0 { return item }; return nil }
+        }
+        let math = #"""
+        **Rate** \(r_i^2\) and $a_{i} * b_{j}$ next to *emphasis*.
+
+        \[
+        \frac{\alpha}{\sqrt{1+x^2}}
+        \]
+
+        $$\begin{pmatrix}1 & 0 \\ 0 & 1\end{pmatrix}$$
+
+        `$literal$` and \$5 or $10, with $x$.
+
+        | Symbol | Meaning |
+        | --- | --- |
+        | $a_{ij}$ | entry |
+
+        ~~~swift
+        let s = "$x$"
+        ~~~
+        """#
+        let typeset = try DocumentText(Data(math.utf8), format: .md)
+        let expressions = typeset.styles.flatMap { equations($0.text) }
+        try expect(expressions.map(\.latex) == [#"r_i^2"#, "a_{i} * b_{j}", #"\frac{\alpha}{\sqrt{1+x^2}}"#,
+            #"\begin{pmatrix}1 & 0 \\ 0 & 1\end{pmatrix}"#, "x"], "Preserve delimiters, scripts and matrix rows through Markdown")
+        try expect(expressions.map(\.display) == [false, false, true, true, false] &&
+                   typeset.styles[0].text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true },
+                   "Separate inline and display math without removing prose styles")
+        try expect(typeset.styles.contains { $0.table.flatMap { $0 }.contains { equations($0).first?.latex == "a_{ij}" } } &&
+                   typeset.blocks.last?.kind == .code && typeset.blocks.last?.text.contains("$x$") == true,
+                   "Preserve table formulas and fenced code")
+        try expect(equations(AttributedString("From $5 to $12, and $20 more.")).isEmpty &&
+                   equations(AttributedString(#"\[unclosed"#)).isEmpty, "Keep currency and unfinished formulas literal")
+        try expect(!MathSource.supportsLayout(String(repeating: "{", count: 35) + String(repeating: "}", count: 35)) &&
+                   !MathSource.supportsLayout(#"\frac{1}{2"#) && !MathSource.supportsLayout(#"\input{file}"#),
+                   "Decline unbalanced, excessive and external commands")
+        try expect(equations(AttributedString(#"\frac{1}{1+x^2}"#)).first?.display == true &&
+                   equations(AttributedString(#"The path is \folder\file"#)).isEmpty,
+                   "Recognise a standalone fraction without interpreting ordinary backslashes")
+        let annotated = #"""
+        <html><body><p>One <span class="katex"><math><semantics><mi>duplicate</mi>
+        <annotation encoding="application/x-tex">x^2</annotation></semantics></math>
+        <span class="katex-html">duplicate</span></span>.</p>
+        <math display="block" alttext="\sum_i x_i"><mi>sum</mi></math>
+        <script type="math/tex; mode=display">\sqrt{2}</script><script>ignored()</script></body></html>
+        """#
+        let imported = try DocumentText(Data(annotated.utf8), format: .html)
+        try expect(imported.blocks.map(\.text) == [#"One \(x^2\)."#, #"\[\sum_i x_i\]"#, #"\[\sqrt{2}\]"#],
+                   "Extract a single TeX source from annotated HTML and skip executable scripts")
+        let numbered = ImageDocument.structured(.init(kind: .paragraph, text: "03 Market structure", links: []))
+        let bullet = ImageDocument.structured(.init(kind: .paragraph, text: "• Entry rule", links: []))
+        try expect(numbered.kind == .heading && bullet.kind == .list && bullet.text == "Entry rule" &&
+                   !ImageDocument.isTitle("Ordinary prose flows onto the next line."), "Restore headings and bullets without changing block indices")
+        try expect(ImageDocument.isPrintedMath("E = mc²") && !ImageDocument.isPrintedMath(#"\[x = \frac{1}{2}\]"#) &&
+                   !ImageDocument.isPrintedMath("The cost is $5."), "Keep printed equations separate from TeX and prices")
         let broken = Archive(folder: local)
         try Data("invalid".utf8).write(to: broken.index)
         let safe = Library(folder: local, group: group)

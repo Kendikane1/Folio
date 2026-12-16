@@ -225,7 +225,7 @@ struct FlowPage: View {
                                     switch paragraphs[index] {
                                     case .prose(let text):
                                         let heading = Flow.isHeading(text)
-                                        Text(text)
+                                        MathText(AttributedString(text), size: heading ? size * 1.22 : size)
                                             .font(.system(size: heading ? size * 1.22 : size, weight: heading ? .semibold : .regular, design: .serif))
                                             .lineSpacing(size * 0.32).textSelection(.enabled)
                                             .fixedSize(horizontal: false, vertical: true)
@@ -238,7 +238,7 @@ struct FlowPage: View {
                                                     InlineFigure(figure: figure, pdf: pdf, selection: $selected)
                                                 }
                                                 if captions && !figure.caption.isEmpty {
-                                                    Text(figure.caption).font(.system(size: size * 0.82, design: .serif))
+                                                    MathText(AttributedString(figure.caption), size: size * 0.82).font(.system(size: size * 0.82, design: .serif))
                                                         .lineSpacing(4).foregroundStyle(.secondary).textSelection(.enabled)
                                                         .fixedSize(horizontal: false, vertical: true)
                                                 }

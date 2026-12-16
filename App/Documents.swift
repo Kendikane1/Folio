@@ -172,7 +172,7 @@ struct DocumentPassage: View {
                     ForEach(style.table.indices, id: \.self) { row in
                         GridRow {
                             ForEach(style.table[row].indices, id: \.self) { col in
-                                Text(style.table[row][col]).fontWeight(row == 0 ? .semibold : .regular)
+                                MathText(style.table[row][col], size: size * 0.84).fontWeight(row == 0 ? .semibold : .regular)
                                     .frame(idealWidth: 130, maxWidth: 225, alignment: .leading)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -185,7 +185,7 @@ struct DocumentPassage: View {
             let scale = style.level == 1 ? 1.62 : style.level == 2 ? 1.3 : style.level > 0 ? 1.1 : 1
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 if !style.marker.isEmpty { Text(style.marker).foregroundStyle(.secondary) }
-                Text(style.text)
+                MathText(style.text, size: size * scale, literal: kind == .code)
                     .font(.system(size: size * (kind == .code ? 0.81 : scale),
                                   weight: kind == .heading ? .semibold : .regular,
                                   design: kind == .code ? .monospaced : .serif))

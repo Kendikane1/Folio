@@ -77,6 +77,33 @@ struct ImageDocument: Codable {
         return (paper, try encoder.encode(book))
     }
 
+    /// Reclassify in memory without inserting blocks. Highlights in existing
+    /// image documents continue to refer to exactly the same paragraph.
+    static func structured(_ block: Article.Block) -> Article.Block {
+        guard block.kind == .paragraph else { return block }
+        var result = block
+        let text = block.text
+        if let mark = text.first, "•‣◦▪–-".contains(mark), text.dropFirst().first == " " {
+            result.kind = .list
+            result.text = String(text.dropFirst(2))
+        } else if isTitle(text) {
+            result.kind = .heading
+        }
+        return result
+    }
+
+    static func isTitle(_ text: String) -> Bool {
+        guard text.count < 88, !text.contains("="), text.last.map({ !".?!,".contains($0) }) == true else { return false }
+        let letters = text.filter(\.isLetter)
+        return Flow.isHeading(text) || (letters.count >= 5 && letters == letters.uppercased() && text.contains(" "))
+    }
+
+    static func isPrintedMath(_ text: String) -> Bool {
+        guard text.count < 108, !text.contains("\\"), text.split(separator: " ").count <= 15,
+              !text.hasSuffix("."), !text.contains("://") else { return false }
+        return text.range(of: #"[∫∏∑√≈≤≥≠]|[^=\s]\s*=\s*[^=\s]"#, options: .regularExpression) != nil
+    }
+
     struct Region {
         let text: String
         let box: CGRect
@@ -122,12 +149,38 @@ struct ImageDocument: Codable {
                 i += 1
                 continue
             }
+            // OCR often loses exponents and stacked denominators. For an
+            // isolated printed formula keep its pixels instead of guessing TeX.
+            if Self.isPrintedMath(row.text), details.count < 80 {
+                var box = row.box
+                var stop = i
+                while stop < regions.count, stop - i < 4 {
+                    let next = regions[stop]
+                    guard Self.isPrintedMath(next.text),
+                          next.box.midY < box.midY, box.minY - next.box.maxY < 0.02,
+                          abs(next.box.midX - box.midX) < 0.11 else { break }
+                    box = box.union(next.box)
+                    stop += 1
+                }
+                let width = CGFloat(image.width), height = CGFloat(image.height)
+                let rect = CGRect(x: box.minX * width, y: (1 - box.maxY) * height,
+                                  width: box.width * width, height: box.height * height)
+                    .insetBy(dx: -0.018 * width, dy: -min(box.height * 0.55, 0.015) * height)
+                    .intersection(CGRect(x: 0, y: 0, width: width, height: height))
+                if let crop = image.cropping(to: rect), let bytes = ArticleArt.encoded(crop, png: false) {
+                    let text = regions[(i - 1)..<stop].map(\.text).joined(separator: " ")
+                    details.append(Figure(anchor: blocks.count, caption: "", alt: text, image: bytes, equation: true))
+                    blocks.append(.init(kind: .caption, text: text, links: []))
+                    i = stop
+                    continue
+                }
+            }
             var area = row.box
             var end = i
-            if row.box.width < 0.31 && row.text.count < 55 {
+            if row.box.width < 0.31 && row.text.count < 55 && !Self.isTitle(row.text) {
                 while end < regions.count {
                     let next = regions[end]
-                    guard next.box.width < 0.31, next.text.count < 55,
+                    guard next.box.width < 0.31, next.text.count < 55, !Self.isTitle(next.text),
                           area.insetBy(dx: -0.19, dy: -0.08).intersects(next.box),
                           area.union(next.box).width < 0.55 else { break }
                     area = area.union(next.box)
@@ -146,8 +199,8 @@ struct ImageDocument: Codable {
                 }
             }
             // Vision sometimes breaks a sentence around a drop cap.
-            if blocks.count > start, blocks.last?.kind == .paragraph,
-               row.text.first?.isLowercase == true, i >= 2, row.text.count > 35,
+            if blocks.count > start, blocks.last?.kind == .paragraph, i >= 2, !Self.isTitle(regions[i - 2].text),
+               row.text.first?.isLowercase == true, row.text.count > 35,
                let last = blocks.last?.text.last, last.isLetter,
                abs(regions[i - 2].box.midX - row.box.midX) < 0.12,
                abs(regions[i - 2].box.minY - row.box.maxY) < 0.025 {

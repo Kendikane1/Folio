@@ -37,6 +37,24 @@ Folio uses Apple Vision on device. iOS 26 and later use document recognition wit
 
 Choose up to 20 images, 24 MB each and 100 MB total. Folio stores resized JPEG copies up to 3,000 pixels on the longest side. The encoded page images are limited to 48 MB per document and the transcript to 4,000 blocks. The PDF export uses those copies and omits the transcript and highlights.
 
+## Read equations
+
+Folio typesets LaTeX in reading mode on iPhone. Try pasting the following into **Documents**.
+
+```md
+If \(a \ne 0\), the roots of $ax^2 + bx + c = 0$ are
+
+\[
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}.
+\]
+```
+
+Use `$…$` or `\(…\)` for inline math and `$$…$$` or `\[…\]` for display math. Swipe across a wide equation to see the rest. The reader supports common fractions, scripts, radicals, sums, integrals, matrices and aligned expressions. Code spans and code blocks stay literal. Unsupported expressions can fall back to their source. Folio does not run a TeX engine or execute page scripts.
+
+The [iPhone renderer](App/MathText.swift) uses [SwiftMath 1.8.0](https://github.com/mgriebling/SwiftMath/tree/1.8.0) under its [MIT licence](App/SwiftMathLicense.txt). Xcode downloads the pinned package on first build. The fonts ship with the app and equation rendering works offline.
+
+PDF text mode can typeset literal LaTeX when the source survives extraction. A printed equation often has no TeX source. For new image documents Folio keeps likely equation groups as zoomable crops. Existing scans retain their saved text and gain heading and bullet formatting. Web imports can recover TeX from annotated MathML, KaTeX and math/tex elements. Old web snapshots cannot recover markup discarded at import.
+
 ## Read an article
 
 Tap **+**, paste an HTTPS article URL and choose **Save link**. Folio saves readable text and supported illustrations on your device for offline reading.
@@ -143,6 +161,7 @@ Importing an arXiv ID contacts arXiv for the paper and citation. Other links con
 | Area | Entry points |
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
+| Mathematics | [LaTeX recognition](App/MathSource.swift), [native layout](App/MathText.swift) |
 | Documents | [Library and layout](App/Documents.swift), [Markdown and text parsing](App/DocumentText.swift) |
 | Image documents | [Page recognition](App/ImageDocument.swift), [originals and export](App/ImageReader.swift), [public post import](App/PhotoPost.swift) |
 | Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |

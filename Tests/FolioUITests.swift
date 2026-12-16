@@ -1,6 +1,40 @@
 import XCTest
 
 final class FolioUITests: XCTestCase {
+    @MainActor func testMathReader() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launchEnvironment["FOLIO_UI_MATH"] = "1"
+        app.launch()
+        let equations = app.descendants(matching: .any).matching(identifier: "Display equation")
+        XCTAssertTrue(equations.element(boundBy: 1).waitForExistence(timeout: 40))
+        for i in 0..<2 {
+            let frame = equations.element(boundBy: i).frame
+            XCTAssertGreaterThan(frame.width, 90)
+            XCTAssertGreaterThan(frame.height, 22)
+            XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX)
+        }
+        let sample = XCTAttachment(screenshot: app.screenshot())
+        sample.lifetime = .keepAlways
+        add(sample)
+    }
+
+    @MainActor func testWideEquations() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launchEnvironment["FOLIO_UI_MATH"] = "2"
+        app.launch()
+        let equations = app.descendants(matching: .any).matching(identifier: "Display equation")
+        XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 35))
+        let wide = equations.element(boundBy: 2)
+        XCTAssertGreaterThan(wide.frame.width, app.frame.width - 60)
+        let start = wide.frame.minX
+        wide.swipeLeft()
+        XCTAssertLessThan(wide.frame.minX, start)
+    }
+
     @MainActor func testImageDocument() {
         continueAfterFailure = false
         let app = XCUIApplication()

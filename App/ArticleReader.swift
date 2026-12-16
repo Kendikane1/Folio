@@ -126,7 +126,7 @@ struct ArticleReader: View {
                     pages = book.pages
                     figures = book.details
                     post = book.post
-                    blocks = book.blocks
+                    blocks = book.blocks.map(ImageDocument.structured)
                 } else if let format = paper.document {
                     let document = try await Task.detached(priority: .userInitiated) {
                         try DocumentText(Data(contentsOf: path), format: format)
@@ -191,7 +191,7 @@ struct ArticleReader: View {
                     VStack(alignment: .leading, spacing: 19) {
                         Kicker("\(label) · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
                         if styles.first?.level != 1 || blocks.first?.text != paper.title {
-                            Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
+                            MathText(AttributedString(paper.title), size: max(33, size * 1.65)).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
                         }
                         if !pages.isEmpty {
                             Text("Text recognised on device. Tap a page to check charts, numbers and layout.")
@@ -289,7 +289,7 @@ struct ArticleReader: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if block.kind == .list { Text("•").foregroundStyle(.secondary) }
-                    Text(block.attributed)
+                    MathText(block.attributed, size: size * (heading ? 1.24 : caption ? 0.82 : 1), literal: code)
                         .font(.system(size: size * (heading ? 1.24 : caption || code ? 0.82 : 1),
                                       weight: heading ? .semibold : .regular, design: code ? .monospaced : .serif))
                         .italic(block.kind == .quote).lineSpacing(size * 0.31)

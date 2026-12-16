@@ -159,8 +159,44 @@ private final class ArticleParser {
         for i in art.indices { art[i].anchor -= removed }
         return Article(blocks: blocks)
     }
+    /// Prefer a publisher's TeX annotation over flattened MathML or the
+    /// duplicate visual layer in a KaTeX fragment. Never run page scripts.
+    private func equation(_ node: Node) -> String? {
+        let tag = name(node)
+        guard ["script", "math", "span", "div"].contains(tag),
+              prop(node, "hidden") == nil, prop(node, "aria-hidden") != "true" else { return nil }
+        let classes = (prop(node, "class") ?? "").split(separator: " ")
+        var display = prop(node, "display") == "block" || classes.contains("katex-display")
+        let source: String?
+        if tag == "script", let type = prop(node, "type")?.lowercased(),
+           type.split(separator: ";").first == "math/tex" {
+            display = type.contains("display")
+            source = plain(node)
+        } else if tag == "math" || classes.contains("katex") || classes.contains("katex-display") {
+            func annotation(_ element: Node) -> String? {
+                if name(element) == "annotation", prop(element, "encoding")?.lowercased() == "application/x-tex" {
+                    return plain(element)
+                }
+                var found: String?
+                children(element) { child in
+                    if found == nil, child.pointee.type == XML_ELEMENT_NODE { found = annotation(child) }
+                }
+                return found
+            }
+            source = prop(node, "alttext") ?? annotation(node)
+        } else { return nil }
+        guard let source, !source.isEmpty, source.utf8.count <= 4096 else { return nil }
+        return display ? "\\[" + source + "\\]" : "\\(" + source + "\\)"
+    }
+
     func collect(_ node: Node) throws {
-        guard node.pointee.type == XML_ELEMENT_NODE, !picture(node), !ignored(node) else { return }
+        guard node.pointee.type == XML_ELEMENT_NODE else { return }
+        if let math = equation(node) {
+            guard blocks.count < 2500 else { throw ImportIssue.article }
+            blocks.append(.init(kind: .paragraph, text: math, links: []))
+            return
+        }
+        guard !picture(node), !ignored(node) else { return }
         try Task.checkCancellation()
         if name(node) == "figure", let source {
             let previous = figureURL
@@ -205,7 +241,9 @@ private final class ArticleParser {
                 text += String(cString: value)
                 return
             }
-            guard item.pointee.type == XML_ELEMENT_NODE, !picture(item), !ignored(item) else { return }
+            guard item.pointee.type == XML_ELEMENT_NODE else { return }
+            if kind != .code, let math = equation(item) { text += math; return }
+            guard !picture(item), !ignored(item) else { return }
             let tag = name(item)
             if source == nil, (tag == "td" || tag == "th"), !text.isEmpty { text += " · " }
             if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
