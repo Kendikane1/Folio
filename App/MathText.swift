@@ -31,7 +31,7 @@ private final class MathGlyph {
         label.fontSize = size
         label.labelMode = item.display ? .display : .text
         label.textColor = .black
-        label.latex = item.latex
+        label.latex = MathSource.nativeLaTeX(item.latex)
         guard label.error == nil else { return nil }
         let natural = label.intrinsicContentSize
         guard natural.width > 0, natural.height > 0, natural.width <= 3200, natural.height <= 800,
@@ -66,7 +66,7 @@ struct MathText: View {
 
     var body: some View {
         #if os(iOS)
-        if literal || (formula == nil && !value.characters.contains(where: { $0 == "$" || $0 == "\\" || MathSource.hasScript($0) })) {
+        if literal || (formula == nil && !value.characters.contains(where: { $0 == "$" || $0 == "\\" || $0 == "_" || MathSource.hasScript($0) })) {
             Text(value)
         } else {
             let rows = layout()
@@ -74,14 +74,25 @@ struct MathText: View {
                 ForEach(rows.indices, id: \.self) { i in
                     switch rows[i] {
                     case .line(let text): text
-                    case .formula(let image, let source):
-                        let glyph = Image(uiImage: image).renderingMode(.template)
+                    case .symbols(let text, let source):
+                        text.lineSpacing(6).multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity).padding(.vertical, 4)
                             .accessibilityLabel(Text(source))
-                            .accessibilityIdentifier("Display equation")
+                    case .formula(let image, let source):
+                        // Let a small overflow fit. Keep large expressions legible
+                        // and scrollable, including at larger reader sizes.
+                        let minimum = image.size.width * (size > 21 ? 0.9 : 0.75)
+                        let glyph = Image(uiImage: image).renderingMode(.template)
                         ViewThatFits(in: .horizontal) {
-                            glyph.fixedSize()
-                            ScrollView(.horizontal) { glyph.fixedSize().padding(.bottom, 5) }
-                                .accessibilityHint("Scroll horizontally for the rest of the equation")
+                            glyph.resizable().scaledToFit()
+                                .frame(minWidth: minimum, idealWidth: minimum, maxWidth: image.size.width)
+                                .accessibilityLabel(Text(source))
+                                .accessibilityIdentifier("Display equation")
+                            ScrollView(.horizontal) {
+                                glyph.fixedSize().padding(.bottom, 5)
+                                    .accessibilityLabel(Text(source))
+                                    .accessibilityIdentifier("Display equation")
+                            }.accessibilityHint("Scroll horizontally for the rest of the equation")
                         }.frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
                 }
@@ -96,6 +107,25 @@ struct MathText: View {
     private enum Row {
         case line(Text)
         case formula(UIImage, String)
+        case symbols(Text, String)
+    }
+
+    // Spaced symbol lists in a reference sheet can wrap between entries.
+    // Keep display math, relations and nested spacing commands intact.
+    private func symbols(_ item: MathSource.Formula) -> Text? {
+        guard !item.display, !item.latex.contains("="), !item.latex.contains(#"\text"#) else { return nil }
+        let entries = item.latex.split(separator: #/\\(?:quad\b| )/#)
+        guard (6...48).contains(entries.count) else { return nil }
+        var result = Text("")
+        for (index, entry) in entries.enumerated() {
+            let token = entry.trimmingCharacters(in: .whitespaces)
+            guard token.count <= 24,
+                  let glyph = MathGlyph.make(.init(source: token, latex: token, display: false), size: size),
+                  glyph.image.size.width <= size * 5 else { return nil }
+            let label = Text(Image(uiImage: glyph.image).renderingMode(.template)).baselineOffset(-glyph.descent)
+            result = index == 0 ? label : Text("\(result) \(label)")
+        }
+        return result
     }
 
     private func layout() -> [Row] {
@@ -119,7 +149,10 @@ struct MathText: View {
                     filled = true
                     continue
                 }
-                if item.display || glyph.image.size.width > 230 {
+                if glyph.image.size.width > 300, let list = symbols(item) {
+                    flush()
+                    rows.append(.symbols(list, item.latex))
+                } else if item.display || glyph.image.size.width > 230 {
                     flush()
                     rows.append(.formula(glyph.image, item.latex))
                 } else {

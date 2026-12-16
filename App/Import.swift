@@ -81,7 +81,8 @@ enum Intake {
             var paper = parsed
             if paper.title == "Pasted Markdown",
                let first = text.split(whereSeparator: \.isNewline).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                paper.title = String(first.trimmingCharacters(in: .whitespaces).prefix(80))
+                let line = first.trimmingCharacters(in: .whitespaces)
+                paper.title = line.hasPrefix("$") || line.hasPrefix("\\") ? "Math notes" : String(line.prefix(80))
             }
             return (paper, data)
         case .sharedDocument(let url):

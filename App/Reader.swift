@@ -63,6 +63,7 @@ struct Reader: View {
             jump = false
             finish = false
         }
+        .readerBackGesture(enabled: selected == nil && !library.busy, leave: leave)
         .viewer($selected, pdf: library.pdf(paper.id)) { item in
             session.go(item.anchor)
             if session.textMode { session.toggleMode() }
@@ -88,6 +89,11 @@ struct Reader: View {
             }
         }
     }
+    private func leave() {
+        guard library.reader?.id == paper.id else { return }
+        library.reader = nil
+        save()
+    }
     private func save() {
         session.sample()
         library.commit { state in
@@ -97,7 +103,7 @@ struct Reader: View {
     }
     private var header: some View {
         HStack(spacing: 4) {
-            Button { save(); library.reader = nil } label: { symbol("chevron.left") }.accessibilityLabel("Library")
+            Button(action: leave) { symbol("chevron.left") }.accessibilityLabel("Library")
             Text(paper.title).font(.system(.headline, design: .serif)).lineLimit(1).frame(maxWidth: .infinity)
             Menu {
                 Button { session.toggleMode() } label: {
@@ -288,3 +294,43 @@ struct FlowPage: View {
         }
     }
 }
+
+extension View {
+    func readerBackGesture(enabled: Bool, leave: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        modifier(ReaderBackGesture(enabled: enabled, leave: leave))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct ReaderBackGesture: ViewModifier {
+    let enabled: Bool
+    let leave: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var offset: CGFloat = 0
+
+    private func accepts(_ drag: DragGesture.Value) -> Bool {
+        enabled && drag.startLocation.x <= 24 && drag.translation.width > 1.6 * abs(drag.translation.height)
+    }
+
+    func body(content: Content) -> some View {
+        content.offset(x: reduceMotion ? 0 : min(90, offset * 0.52))
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .global)
+                    .updating($offset) { drag, state, _ in
+                        if accepts(drag) { state = drag.translation.width }
+                    }
+                    .onEnded { drag in
+                        guard accepts(drag) else { return }
+                        if drag.translation.width >= 72 ||
+                            (drag.translation.width >= 36 && drag.predictedEndTranslation.width >= 125) {
+                            leave()
+                        }
+                    }
+            )
+    }
+}
+#endif

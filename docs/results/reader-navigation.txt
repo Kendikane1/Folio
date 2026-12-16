@@ -1,0 +1,71 @@
+Folio build 13 · 16 December 2026
+macOS 26.3 · Apple silicon · Xcode 26.6
+
+Native checks, selected lines
+PASS  Open a single document on the first paste
+PASS  Stay on the document list when the clipboard repeats old content
+PASS  Ignore a cancelled transfer and title a formula-first paste
+PASS  Cancel a refresh without replacing the saved copy
+PASS  Respect code languages, ambiguous assignments and explicit math fences
+PASS  Recognise differences, powers and bracketed fractions in a mathematical fence
+PASS  Support circular arrows and short indexed variables without changing identifiers
+PASS  Keep the header and numeric cells in one table without consuming adjacent prose
+PASS  Read repeated body columns top to bottom and left to right
+163 checks passed
+
+Network run, including offline cases
+179 checks passed
+
+Eight-page public photo post
+PASS  Route shared post URL to Documents
+PASS  Open one saved document and clear its pending share
+PASS  Reopen 8 pages with the canonical source
+PASS  Decode page 1, 407 recognised words
+PASS  Decode page 2, 450 recognised words
+PASS  Decode page 3, 378 recognised words
+PASS  Decode page 4, 393 recognised words
+PASS  Decode page 5, 341 recognised words
+PASS  Decode page 6, 323 recognised words
+PASS  Decode page 7, 489 recognised words
+PASS  Decode page 8, 388 recognised words
+PASS  Repeat share reopens the same document
+PASS  Repeat share reopens the same document
+PASS  Repeat share reopens the same document
+14 checks passed
+
+iPhone 15 Pro simulator · iOS 26.5 · Debug · serial execution before final equation sizing
+Test Case '-[FolioUITests.FolioUITests testDefinitionRefresh]' passed (16.573 seconds).
+Test Case '-[FolioUITests.FolioUITests testDocumentPicker]' passed (29.817 seconds).
+Test Case '-[FolioUITests.FolioUITests testImageDocument]' passed (44.537 seconds).
+Test Case '-[FolioUITests.FolioUITests testLongDocumentNavigation]' passed (24.471 seconds).
+Test Case '-[FolioUITests.FolioUITests testMathReader]' passed (7.397 seconds).
+Test Case '-[FolioUITests.FolioUITests testReadAndResume]' passed (40.364 seconds).
+Test Case '-[FolioUITests.FolioUITests testWideEquations]' passed (7.938 seconds).
+
+Long document, separate simulator probes before the final equation sizing adjustment
+New process per import, seconds, scroll offsets and estimated heights in points
+fcb440c-1 paragraphs 602 ready 1.4739099583239295 updates 0 total 1.8128063333278988 p95 0.01836116667254828 finalY 4000.0 height 29989.333333333332
+fcb440c-2 paragraphs 602 ready 0.9125207083125133 updates 0 total 1.8265497499960475 p95 0.0183636250148993 finalY 4000.0 height 29989.333333333332
+fcb440c-3 paragraphs 602 ready 0.9605602083320264 updates 0 total 1.8129307916678954 p95 0.018377125001279637 finalY 4000.0 height 29989.333333333332
+build13-1 paragraphs 14 ready 1.1455786250007804 updates 80 total 1.8138723750016652 p95 0.01850283332169056 finalY 4000.0 height 28794.0
+build13-2 paragraphs 14 ready 0.9798613750026561 updates 80 total 1.8071028333506547 p95 0.018518333323299885 finalY 4000.0 height 28794.0
+build13-3 paragraphs 14 ready 0.5701125833438709 updates 80 total 1.8207562916504685 p95 0.018524583341786638 finalY 4000.0 height 28794.0
+
+Five reopens in one process per revision, first import excluded
+fcb440c
+paragraphs 602 seconds 0.35697862500092015
+paragraphs 602 seconds 0.36195483335177414
+paragraphs 602 seconds 0.36472312500700355
+paragraphs 602 seconds 0.3457199999829754
+paragraphs 602 seconds 0.370976750011323
+build 13
+paragraphs 14 seconds 0.0694355416635517
+paragraphs 14 seconds 0.05846637499053031
+paragraphs 14 seconds 0.05687062497599982
+paragraphs 14 seconds 0.04282354167662561
+paragraphs 14 seconds 0.06049874998279847
+
+Final equation sizing, iPhone 15 Pro simulator · iOS 26.5 · Debug
+Test Case '-[FolioUITests.FolioUITests testDefinitionRefresh]' passed (15.583 seconds).
+Test Case '-[FolioUITests.FolioUITests testMathReader]' passed (8.243 seconds).
+Test Case '-[FolioUITests.FolioUITests testWideEquations]' passed (9.900 seconds).

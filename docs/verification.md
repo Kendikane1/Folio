@@ -1,5 +1,48 @@
 # Verification record
 
+## Build 13 · Reader navigation and paste · 16 December 2026
+
+[Selected check output](results/reader-navigation.txt) covers the [paste flow](../App/Library.swift), [equation recognition](../App/MathSource.swift), [page grouping](../App/ImageDocument.swift) and [reader gestures](../Tests/FolioUITests.swift). On an Apple silicon Mac running macOS 26.3 with Xcode 26.6, the offline run passed 163 checks. The separate network run passed 179 checks including the offline cases. Both used the native test sources with a reused compiler module cache. A clean unsigned Release build for generic iOS included the widget, share extension and 12 math fonts. The paired phone reported build 13 after an in-place installation.
+
+To repeat, set `FOLIO_SIMULATOR_UDID` to the ID of an available iPhone simulator. The tests use disposable libraries. The network run needs public web access.
+
+```sh
+Tests/check.sh
+Tests/check.sh --network
+xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug \
+  -destination "platform=iOS Simulator,id=$FOLIO_SIMULATOR_UDID" \
+  -parallel-testing-enabled NO test
+```
+
+All seven UI tests passed together on the iPhone 15 Pro simulator with iOS 26.5 before the final equation sizing adjustment. The 150-section navigation test scrolls twice, swipes back, reopens the document and checks that a previously visible heading is on screen. It then repeats the exit gesture on a PDF. The image test caught a stale counter after a vertical swipe. The counter now follows the page at the centre of the viewport. The test checks the counter after a vertical swipe, an edge swipe and an arrow tap, then returns to reading.
+
+**Clipboard.** Native checks pass real item providers to the library, including a repeated value and a cancelled request followed by a new one. These isolate Folio's handling after the system provides the item. For an end-to-end check, copy Markdown on a nearby Mac, paste once in Documents, return to the list and paste again. Verify that **Already saved** offers **Open** and leaves the reader closed. Copy different text and check that a new document opens. Transfer delay and the content supplied by Universal Clipboard still need a paired Mac and iPhone.
+
+**Equations.** A separate Debug simulator probe fed 79 detected expressions from an 81-block Markdown sample to the iPhone renderer at 20 points. One expression failed on the previous build. With circular arrow support all 79 produced images. Two plain Unicode lines stayed as text. This private sample is excluded. The count measures successful layout, without judging every symbol. The native suite includes public cases for circular arrows, subscripted variables, powers, wrapped quotients and code that should stay literal.
+
+The first swipe test after the sizing change failed because the entire sum now fitted on screen. A simulator screenshot confirmed that the final term was visible. The [fixture](../App/SimulatorFixture.swift) now includes a longer binomial expansion to test sideways scrolling separately from fitting the sum. All three math UI tests passed together on the final layout, including the check that only the long equation moved.
+
+**Image documents.** The [public post procedure](#public-photo-post-check) passed 14 checks on an eight-page post, including reopening each image. In a separate offline refresh of a saved copy, all eight original page images matched byte for byte. The revised transcript had 197 blocks and 42 visual details. Spot checks on pages 3–5 showed the table, curve and flowchart as grouped images. Check a saved document with **Refresh formatting**, compare the results with **Show original pages** and confirm that dragging a magnified image pans within the page. Recognition and grouping can still miss labels or reorder columns. No character error rate was measured.
+
+### Opening a long document
+
+The [timing runs](results/reader-navigation.txt) compare build 12 (fcb440c) with build 13 before the final adjustment for wrapping symbol lists and sizing wide equations. The fixture has 150 headings, 150 paragraphs with two small inline equations apiece and a title. It exercises the parsed document cache and lazy reader together. These timings measure work until the reader sets its ready flag in a Debug simulator. They include scheduling, loading and initial layout. They cannot measure finger-to-display latency or predict performance on a physical iPhone.
+
+| Measurement | Build 12 | Build 13 |
+| --- | ---: | ---: |
+| Median reopen in one process, 5 samples | 362 ms | 58 ms |
+| Range of reopen times | 346–371 ms | 43–69 ms |
+| Paragraph view construction calls before ready on each reopen | 602 | 14 |
+| Median import at process launch, 3 samples | 961 ms | 980 ms |
+| Median of 100 scroll steps including sleeps, 3 samples | 1.813 s | 1.814 s |
+
+Reopening took less time in these runs. The import and scroll measurements show no clear timing improvement. Lazy layout moves some work into scrolling and estimates total height. The runs ended at the same offset of 4,000 points with different reported content heights. The navigation test separately checks the resumed passage.
+
+To repeat on an iPhone 15 Pro simulator with iOS 26.5, make disposable copies of fcb440c and this revision. Use the [same simulator fixture](../App/SimulatorFixture.swift) from this revision in both. Run in Debug with `FOLIO_UI_LONG` set to 1 and a new UUID for `FOLIO_UI_RUN` on each launch. Use the same simulator and run one build at a time.
+
+1. For the reopen run, append [ReopenProbe.swift](../Tests/ReopenProbe.swift) to `App/SimulatorFixture.swift` in each copy. In `App/ArticleReader.swift` increment `ReopenProbe.paragraphs` at the beginning of `paragraph(_:)` and call `ReopenProbe.ready(library, id: paper.id)` immediately before setting ready to true. Read `Documents/reopens.txt` from the simulator app container and move it out before the next run. The probe excludes the first import, waits a second before closing and a second before calling `Library.open` for the same ID. It records five reopens per build.
+2. For the separate launch runs, start from clean copies and use the [scroll probe](../Tests/ScrollProbe.swift) with the paragraph counter described under [Scrolling](#scrolling). Record `CACurrentMediaTime()` immediately before the fixture calls `db.add` for the long document. At the same ready point record elapsed seconds and paragraph calls, then start `ScrollProbe.run()` in a Task. Repeat three times in new processes per build. Read and remove `Documents/probe` after each run. The timer starts inside app initialisation, so this includes some startup work.
+
 ## Build 12 · PDF resume on iPhone · 16 December 2026
 
 In the [resume test](../Tests/FolioUITests.swift), a five-page fixture reached page two and returned to text mode through the widget URL. On build 11, switching back to PDF and reopening advanced the displayed page. The [iPhone sampler](../App/ReadingSession.swift) now converts the top of the visible PDF view into page coordinates. The test retained its page-two assertions.

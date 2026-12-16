@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct DocumentsView: View {
     @EnvironmentObject private var library: Library
@@ -81,20 +82,40 @@ struct DocumentsView: View {
                 }.scrollDismissesKeyboard(.interactively)
             }
             Divider()
+            if let id = library.duplicatePaste, let item = library.paper(id) {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Color.accent(scheme == .dark))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Already saved").font(.subheadline.weight(.semibold))
+                        Text(item.title).font(.footnote).lineLimit(1).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open") { library.duplicatePaste = nil; library.open(id) }
+                    Button { library.duplicatePaste = nil } label: {
+                        Image(systemName: "xmark").frame(width: 36, height: 44)
+                    }.accessibilityLabel("Dismiss duplicate notice")
+                }.padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 6)
+                    .background(.secondary.opacity(0.08))
+            }
             HStack(spacing: 12) {
                 Text("Paste Markdown or a public X photo link.")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                PasteButton(payloadType: String.self) { strings in
-                    if let text = strings.first { library.add(.markdown(text)) }
+                PasteButton(supportedContentTypes: [.plainText, .url]) { providers in
+                    guard let first = providers.first else { return }
+                    query = ""
+                    library.paste(first)
                 }
+                .disabled(library.busy)
+                .accessibilityIdentifier("pasteDocument")
                 .foregroundStyle(Color.surface(scheme == .dark))
                 .accessibilityHint("Import a public X photo post or save copied text as Markdown")
             }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .foregroundStyle(Color.ink(scheme == .dark))
         .background(Color.surface(scheme == .dark).ignoresSafeArea())
+        .onDisappear { library.duplicatePaste = nil }
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []

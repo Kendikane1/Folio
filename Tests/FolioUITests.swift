@@ -1,6 +1,43 @@
 import XCTest
 
 final class FolioUITests: XCTestCase {
+    @MainActor private func swipeBack(_ app: XCUIApplication) {
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.51))
+        edge.press(forDuration: 0.08, thenDragTo: end)
+    }
+
+    @MainActor func testLongDocumentNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launchEnvironment["FOLIO_UI_LONG"] = "1"
+        app.launch()
+        let back = app.buttons["Documents"]
+        XCTAssertTrue(back.waitForExistence(timeout: 35))
+        XCTAssertTrue(app.staticTexts["Section 1"].waitForExistence(timeout: 15))
+        app.swipeUp()
+        app.swipeUp()
+        let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Section '"))
+            .allElementsBoundByIndex.first { $0.isHittable && $0.frame.midY > app.frame.midY }
+        XCTAssertNotNil(heading)
+        let name = heading!.label
+        swipeBack(app)
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Field guide' AND NOT label BEGINSWITH 'Options for'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        XCTAssertTrue(app.staticTexts[name].wait(for: \.isHittable, toEqual: true, timeout: 15))
+        back.tap()
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        app.buttons["Library"].tap()
+        let paper = app.buttons["currentPaper"]
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+        paper.tap()
+        XCTAssertTrue(app.buttons["Next page"].waitForExistence(timeout: 12))
+        swipeBack(app)
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+    }
+
     @MainActor func testMathReader() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -27,12 +64,19 @@ final class FolioUITests: XCTestCase {
         app.launchEnvironment["FOLIO_UI_MATH"] = "2"
         app.launch()
         let equations = app.descendants(matching: .any).matching(identifier: "Display equation")
-        XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 35))
-        let wide = equations.element(boundBy: 2)
-        XCTAssertGreaterThan(wide.frame.width, app.frame.width - 60)
+        let fitted = equations.element(boundBy: 2)
+        let wide = equations.element(boundBy: 3)
+        XCTAssertTrue(wide.waitForExistence(timeout: 35))
+        XCTAssertGreaterThan(fitted.frame.width, app.frame.width - 60)
+        XCTAssertLessThanOrEqual(fitted.frame.maxX, app.frame.maxX)
+        XCTAssertGreaterThan(wide.frame.width, app.frame.width)
         let start = wide.frame.minX
-        wide.swipeLeft()
-        XCTAssertLessThan(wide.frame.minX, start)
+        let y = wide.frame.midY / app.frame.height
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: y))
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y))
+        right.press(forDuration: 0.08, thenDragTo: left)
+        XCTAssertLessThan(wide.frame.minX, start - 30)
+        XCTAssertEqual(fitted.frame.minX, start, accuracy: 1)
     }
 
     @MainActor func testDefinitionRefresh() {
@@ -93,6 +137,10 @@ final class FolioUITests: XCTestCase {
         original.tap()
         let next = app.buttons["Next page"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
+        swipeBack(app)
+        XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
         next.tap()
         XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
         app.buttons["Reading"].tap()

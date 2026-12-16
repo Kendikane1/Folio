@@ -18,6 +18,31 @@ struct DocumentText {
     var blocks: [Article.Block] = []
     var styles: [Style] = []
 
+    // Reuse the parsed value across import, opening and a quick return to the
+    // same document. The content digest invalidates edited files automatically.
+    private final class Entry {
+        let value: DocumentText
+        init(_ value: DocumentText) { self.value = value }
+    }
+    private static let recent: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 3
+        cache.totalCostLimit = 600_000
+        return cache
+    }()
+
+    static func key(_ data: Data, format: DocumentFormat) -> String {
+        "document:" + format.rawValue + ":" + Data(SHA256.hash(data: data)).base64EncodedString()
+    }
+
+    static func read(_ data: Data, format: DocumentFormat) throws -> DocumentText {
+        let id = key(data, format: format) as NSString
+        if let hit = recent.object(forKey: id) { return hit.value }
+        let value = try DocumentText(data, format: format)
+        recent.setObject(Entry(value), forKey: id, cost: data.count)
+        return value
+    }
+
     static func load(_ url: URL) throws -> (Paper, Data) {
         try prepare(SharedDocument.read(url))
     }
@@ -25,11 +50,11 @@ struct DocumentText {
     static func prepare(_ file: SharedDocument) throws -> (Paper, Data) {
         let format = file.format
         let data = file.data
-        let body = try DocumentText(data, format: format)
+        let body = try read(data, format: format)
         let name = (file.name as NSString).deletingPathExtension
         let title = body.styles.first?.level == 1 ? body.blocks[0].text : name
         let words = body.blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
-        let key = "document:" + format.rawValue + ":" + Data(SHA256.hash(data: data)).base64EncodedString()
+        let key = key(data, format: format)
         var paper = Paper(title: String(title.prefix(500)), byline: file.name,
                           hash: key, count: body.blocks.count)
         paper.document = format

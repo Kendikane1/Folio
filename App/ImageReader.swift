@@ -47,8 +47,8 @@ struct OriginalPages: View {
     let move: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
-    @State private var bitmap: CGImage?
-    @State private var failed = false
+    @State private var target: Int?
+    @State private var zoomed: Int?
 
     init(pages: [Figure], start: Int, move: @escaping (Int) -> Void) {
         self.pages = pages
@@ -64,17 +64,42 @@ struct OriginalPages: View {
                 Spacer()
                 Text("Original").font(.headline)
             }.padding()
-            Group {
-                if let bitmap {
-                    #if os(iOS)
-                    ZoomCanvas(image: bitmap) { dismiss() }.id(index).accessibilityLabel(pages[index].caption)
-                    #else
-                    Image(decorative: bitmap, scale: 1).resizable().scaledToFit()
-                    #endif
-                } else if failed {
-                    Text("This page could not be displayed.")
-                } else { ProgressView() }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { frame in
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(pages.indices, id: \.self) { i in
+                                OriginalImage(page: pages[i], active: index == i) { enlarged in
+                                    guard index == i else { return }
+                                    zoomed = enlarged ? i : nil
+                                }
+                                .frame(width: frame.size.width, height: frame.size.height)
+                                .onGeometryChange(for: Bool.self) { cell in
+                                    let rect = cell.frame(in: .scrollView)
+                                    return rect.minY <= frame.size.height / 2 && rect.maxY > frame.size.height / 2
+                                } action: { centered in
+                                    if centered { index = i }
+                                }
+                                .id(i)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.paging)
+                    .scrollDisabled(zoomed != nil)
+                    .onAppear { proxy.scrollTo(start, anchor: .top) }
+                    .onChange(of: target) { _, page in
+                        guard let page else { return }
+                        withAnimation(.snappy) { proxy.scrollTo(page, anchor: .top) }
+                        target = nil
+                    }
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { swipe in
+                        let dx = swipe.translation.width
+                        guard zoomed == nil, abs(dx) > 55, abs(dx) > 1.6 * abs(swipe.translation.height) else { return }
+                        turn(dx < 0 ? 1 : -1)
+                    })
+                }
+            }
             HStack {
                 Button { turn(-1) } label: { Image(systemName: "chevron.left").frame(width: 54, height: 48) }
                     .disabled(index == 0).accessibilityLabel("Previous page")
@@ -86,20 +111,43 @@ struct OriginalPages: View {
             }.padding(.horizontal)
         }
         .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).tint(.white).preferredColorScheme(.dark)
-        .task(id: index) {
-            let page = pages[index]
-            let value = await Task.detached(priority: .userInitiated) { page.bitmap(nil, pixels: 3000) }.value
-            guard !Task.isCancelled else { return }
-            bitmap = value
-            failed = value == nil
-        }
+        .onChange(of: index) { _, _ in zoomed = nil }
         .onDisappear { if index != start { move(pages[index].anchor) } }
     }
 
     private func turn(_ offset: Int) {
         guard pages.indices.contains(index + offset) else { return }
-        bitmap = nil
-        failed = false
-        index += offset
+        zoomed = nil
+        target = index + offset
+    }
+}
+
+private struct OriginalImage: View {
+    let page: Figure
+    let active: Bool
+    let zoomChanged: (Bool) -> Void
+    @State private var bitmap: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let bitmap {
+                #if os(iOS)
+                ZoomCanvas(image: bitmap, zoomChanged: zoomChanged, close: {})
+                    .id(active).accessibilityLabel(page.caption)
+                #else
+                Image(decorative: bitmap, scale: 1).resizable().scaledToFit()
+                #endif
+            } else if failed {
+                Text("This page could not be displayed.")
+            } else { ProgressView() }
+        }
+        .task(id: page.id) {
+            let value = await ThumbnailDecoder.shared.decode(page, pdf: nil, pixels: 3000)
+            guard !Task.isCancelled else { return }
+            bitmap = value
+            failed = value == nil
+        }
+        .onDisappear { bitmap = nil }
     }
 }

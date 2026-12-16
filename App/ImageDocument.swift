@@ -60,7 +60,7 @@ struct ImageDocument: Codable {
                     return compact == "\(index + 1)/\(count)" || compact == author.map { "@" + $0 }
                 }
             }
-            autoreleasepool { book.append(paragraphs, image: image) }
+            autoreleasepool { book.append(Self.readingOrder(paragraphs), image: image) }
             guard book.blocks.count <= 4000,
                   book.pages.reduce(0, { $0 + ($1.image?.count ?? 0) }) <= 48_000_000 else { throw PageIssue.limit }
         }
@@ -108,10 +108,48 @@ struct ImageDocument: Codable {
     struct Region {
         let text: String
         let box: CGRect
-        init(_ text: String, _ box: CGRect) {
+        var table = false
+        init(_ text: String, _ box: CGRect, table: Bool = false) {
+            self.table = table
             self.text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             self.box = box
         }
+    }
+
+    // Vision may interleave columns around graphics, or report table cells
+    // separately from a caption. Keep each detected table as one visual unit.
+    static func groupingTables(_ boxes: [CGRect], in rows: [Region]) -> [Region] {
+        var result = rows
+        for box in boxes where box.width > 0 && box.height > 0 {
+            let cells = result.indices.filter { i in
+                let rect = result[i].box
+                return !result[i].table && box.contains(CGPoint(x: rect.midX, y: rect.midY))
+            }
+            let text = cells.map { result[$0].text }.joined(separator: " ")
+            let bounds = cells.reduce(box) { $0.union(result[$1].box) }
+            let index = cells.first ?? result.firstIndex { $0.box.maxY < box.minY } ?? result.count
+            for i in cells.reversed() { result.remove(at: i) }
+            result.insert(Region(text, bounds, table: true), at: index)
+        }
+        return result
+    }
+
+    static func readingOrder(_ rows: [Region]) -> [Region] {
+        let body = rows.filter { $0.box.width >= 0.32 && $0.text.count >= 50 && !$0.table }
+        guard body.filter({ $0.box.maxX <= 0.5 }).count >= 2,
+              body.filter({ $0.box.minX >= 0.5 }).count >= 2 else { return rows }
+        let title = rows.prefix { $0.box.minX < 0.5 && $0.box.maxX > 0.5 }
+        let columns = rows.dropFirst(title.count)
+        guard columns.allSatisfy({ $0.box.maxX <= 0.5 || $0.box.minX >= 0.5 }) else { return rows }
+        func sorted(_ left: Bool) -> [Region] {
+            columns.filter { ($0.box.midX < 0.5) == left }.sorted {
+                // Keep an initial drop cap before the line beside it.
+                let y0 = $0.box.maxY + ($0.text.count == 1 && $0.text.first?.isUppercase == true ? 0.01 : 0)
+                let y1 = $1.box.maxY + ($1.text.count == 1 && $1.text.first?.isUppercase == true ? 0.01 : 0)
+                return y0 == y1 ? $0.box.minX < $1.box.minX : y0 > y1
+            }
+        }
+        return Array(title) + sorted(true) + sorted(false)
     }
 
     private static func recognize(_ image: CGImage) async -> [Region] {
@@ -121,7 +159,8 @@ struct ImageDocument: Codable {
                 let text = results.flatMap { $0.document.paragraphs }.map {
                     Region($0.transcript, $0.boundingRegion.boundingBox.cgRect)
                 }.filter { !$0.text.isEmpty }
-                if !text.isEmpty { return text }
+                let tables = results.flatMap { $0.document.tables }.map { $0.boundingRegion.boundingBox.cgRect }
+                if !text.isEmpty || !tables.isEmpty { return groupingTables(tables, in: text) }
             }
         }
         return autoreleasepool {
@@ -163,12 +202,12 @@ struct ImageDocument: Codable {
             }
             // OCR often loses exponents and stacked denominators. For an
             // isolated printed formula keep its pixels instead of guessing TeX.
-            if Self.isPrintedMath(row.text), details.count < 80 {
+            if !row.table, Self.isPrintedMath(row.text), details.count < 80 {
                 var box = row.box
                 var stop = i
                 while stop < regions.count, stop - i < 4 {
                     let next = regions[stop]
-                    guard Self.isPrintedMath(next.text),
+                    guard !next.table, Self.isPrintedMath(next.text),
                           next.box.midY < box.midY, box.minY - next.box.maxY < 0.02,
                           abs(next.box.midX - box.midX) < 0.11 else { break }
                     box = box.union(next.box)
@@ -190,22 +229,28 @@ struct ImageDocument: Codable {
             }
             var area = row.box
             var end = i
-            if row.box.width < 0.31 && row.text.count < 55 && !Self.isTitle(row.text) {
+            let aligned = i < regions.count && abs(row.box.midY - regions[i].box.midY) < 0.009 &&
+                row.box.width < 0.18 && regions[i].box.width < 0.18
+            if row.table || (row.box.width < 0.31 && row.text.count < 55 && (aligned || !Self.isTitle(row.text))) {
                 // Axis values and the legend can be on opposite sides of a chart.
-                let axis = row.text.count < 14 && row.text.contains(where: \.isNumber)
+                let axis = row.text.count < 24 && row.text.contains(where: \.isNumber)
                 while end < regions.count {
                     let next = regions[end]
-                    guard next.box.width < 0.31, next.text.count < 55, !Self.isTitle(next.text),
-                          area.insetBy(dx: axis ? -0.26 : -0.19, dy: -0.08).intersects(next.box),
+                    guard !next.table, next.box.width < (row.table ? 0.36 : 0.31),
+                          next.text.count < (row.table ? 85 : 55),
+                          !Self.isTitle(next.text) || (aligned && abs(row.box.midY - next.box.midY) < 0.009),
+                          !Self.isPrintedMath(next.text), next.text != "RULE",
+                          !(area.maxX <= 0.5 && next.box.minX >= 0.5 && area.minX < 0.15),
+                          area.insetBy(dx: axis ? -0.26 : -0.19, dy: axis ? -0.12 : -0.08).intersects(next.box),
                           area.union(next.box).width < 0.55 else { break }
                     area = area.union(next.box)
                     end += 1
                 }
             }
-            if end - i >= 3 && area.height > 0.035 && details.count < 80 {
+            if (row.table || (end - i >= 3 && area.height > 0.035)) && details.count < 80 {
                 if end < regions.count {
                     let caption = regions[end]
-                    if caption.box.height < 0.019, caption.box.width < 0.37, caption.text.count <= 85,
+                    if !caption.table, caption.box.height < 0.019, caption.box.width < 0.37, caption.text.count <= 85,
                        !Self.isTitle(caption.text), abs(caption.box.midX - area.midX) < 0.08,
                        (0...0.026).contains(area.minY - caption.box.maxY) {
                         area = area.union(caption.box)
@@ -221,7 +266,8 @@ struct ImageDocument: Codable {
                 let rect = CGRect(x: left * w, y: (1 - area.maxY) * h, width: (right - left) * w, height: area.height * h)
                     .intersection(CGRect(x: 0, y: 0, width: w, height: h))
                 if let crop = image.cropping(to: rect), let bytes = ArticleArt.encoded(crop, png: false) {
-                    details.append(Figure(anchor: blocks.count, caption: "Page \(pages.count) detail", image: bytes))
+                    let label = row.table ? "Page \(pages.count) table" : "Page \(pages.count) detail"
+                    details.append(Figure(anchor: blocks.count, caption: label, image: bytes))
                     blocks.append(.init(kind: .caption, text: "Detail from page \(pages.count)", links: []))
                     i = end
                     continue

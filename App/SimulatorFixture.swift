@@ -85,6 +85,8 @@ extension Library {
 
             $$\sum_{i=1}^{n} (x_i-\bar{x})^2 = \sum_{i=1}^{n} x_i^2 - 2\bar{x} \sum_{i=1}^{n} x_i + n\bar{x}^2$$
 
+            $$ (a+b)^8 = a^8 + 8a^7b + 28a^6b^2 + 56a^5b^3 + 70a^4b^4 + 56a^3b^5 + 28a^2b^6 + 8ab^7 + b^8 $$
+
             Inline code `$a_i$` and unsupported $\unknown{x}$ stay literal.
             """#))
         }
@@ -106,6 +108,13 @@ extension Library {
             rate_a = estimate(data)
             ~~~
             """))
+        }
+        if ProcessInfo.processInfo.environment["FOLIO_UI_LONG"] == "1" {
+            db.showingDocuments = true
+            let sections = (1...150).map { n in
+                "## Section \(n)\n\nPassage \(n) compares $a_i$ and $b_i$. The sample measures how a long document behaves while moving between sections."
+            }
+            db.add(.markdown("# Field guide\n\n" + sections.joined(separator: "\n\n")))
         }
         return db
     }

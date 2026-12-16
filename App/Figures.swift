@@ -47,7 +47,7 @@ struct FigureOptions: View {
     }
 }
 
-private actor ThumbnailDecoder {
+actor ThumbnailDecoder {
     static let shared = ThumbnailDecoder()
     func decode(_ figure: Figure, pdf: URL?, pixels: Int) -> CGImage? {
         guard !Task.isCancelled else { return nil }
@@ -246,8 +246,9 @@ private struct FigureViewer: View {
 #if os(iOS)
 struct ZoomCanvas: UIViewRepresentable {
     let image: CGImage
+    var zoomChanged: ((Bool) -> Void)?
     let close: () -> Void
-    func makeUIView(context: Context) -> Canvas { Canvas(image: image, close: close) }
+    func makeUIView(context: Context) -> Canvas { Canvas(image: image, zoomChanged: zoomChanged, close: close) }
     func updateUIView(_ view: Canvas, context: Context) {}
 
     final class Canvas: UIScrollView, UIScrollViewDelegate {
@@ -255,7 +256,11 @@ struct ZoomCanvas: UIViewRepresentable {
         let close: () -> Void
         var previous = CGSize.zero
 
-        init(image: CGImage, close: @escaping () -> Void) {
+        private let zoomChanged: ((Bool) -> Void)?
+        private var zoomed = false
+
+        init(image: CGImage, zoomChanged: ((Bool) -> Void)?, close: @escaping () -> Void) {
+            self.zoomChanged = zoomChanged
             picture = UIImageView(image: UIImage(cgImage: image))
             self.close = close
             super.init(frame: .zero)
@@ -268,9 +273,13 @@ struct ZoomCanvas: UIViewRepresentable {
             let tap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
             tap.numberOfTapsRequired = 2
             addGestureRecognizer(tap)
-            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(dismissIfFitted))
-            swipe.direction = .down
-            addGestureRecognizer(swipe)
+            if zoomChanged == nil {
+                let swipe = UISwipeGestureRecognizer(target: self, action: #selector(dismissIfFitted))
+                swipe.direction = .down
+                addGestureRecognizer(swipe)
+            } else {
+                panGestureRecognizer.isEnabled = false
+            }
         }
 
         required init?(coder: NSCoder) { nil }
@@ -292,7 +301,15 @@ struct ZoomCanvas: UIViewRepresentable {
             contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
         }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-        func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            centerPicture()
+            guard let zoomChanged else { return }
+            let magnified = zoomScale > minimumZoomScale * 1.01
+            guard magnified != zoomed else { return }
+            zoomed = magnified
+            panGestureRecognizer.isEnabled = magnified
+            DispatchQueue.main.async { zoomChanged(magnified) }
+        }
         @objc func dismissIfFitted() { if zoomScale <= minimumZoomScale * 1.01 { close() } }
         @objc func toggleZoom(_ tap: UITapGestureRecognizer) {
             if zoomScale > minimumZoomScale * 1.01 { setZoomScale(minimumZoomScale, animated: true); return }

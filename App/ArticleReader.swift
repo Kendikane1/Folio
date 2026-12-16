@@ -40,7 +40,7 @@ struct ArticleReader: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel(paper.document == nil ? "Library" : "Documents")
+                Button(action: leave) { icon("chevron.left") }.accessibilityLabel(paper.document == nil ? "Library" : "Documents")
                 Text(source?.host ?? paper.byline).font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
                 if !pages.isEmpty {
                     Button { original = pages[progress.page] } label: { icon("doc.viewfinder") }
@@ -103,6 +103,7 @@ struct ArticleReader: View {
             }.padding(.horizontal, 14)
         }
         .foregroundStyle(ink).tint(Color.accent(dark)).background(background.ignoresSafeArea())
+        .readerBackGesture(enabled: original == nil && selected == nil && !library.busy, leave: leave)
         .viewer($selected)
         #if os(iOS)
         .fullScreenCover(item: $original) { page in originals(page) }
@@ -132,7 +133,7 @@ struct ArticleReader: View {
                     blocks = book.blocks.map(ImageDocument.structured)
                 } else if let format = paper.document {
                     let document = try await Task.detached(priority: .userInitiated) {
-                        try DocumentText(Data(contentsOf: path), format: format)
+                        try DocumentText.read(Data(contentsOf: path), format: format)
                     }.value
                     styles = document.styles
                     blocks = document.blocks
@@ -192,7 +193,7 @@ struct ArticleReader: View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 19) {
+                    LazyVStack(alignment: .leading, spacing: 19) {
                         Kicker("\(label) · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
                         if styles.first?.level != 1 || blocks.first?.text != paper.title {
                             MathText(AttributedString(paper.title), size: max(33, size * 1.65)).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
@@ -233,10 +234,6 @@ struct ArticleReader: View {
                                             }.font(.subheadline.weight(.medium)).padding(12)
                                                 .background(.secondary.opacity(0.09), in: .rect(cornerRadius: 10))
                                         }
-                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY <= 60 } action: { passed in
-                                            if passed { progress.page = max(page, progress.page) }
-                                            else if progress.page == page { progress.page = max(0, page - 1) }
-                                        }
                                     } else if visible { paragraph(i) }
                                 }.id(i)
                             }
@@ -244,17 +241,20 @@ struct ArticleReader: View {
                         Divider()
                         Button { finish() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                             .buttonStyle(.borderedProminent).foregroundStyle(Color.surface(dark)).padding(.vertical, 10)
-                    }.frame(maxWidth: 660, alignment: .leading).padding(24).frame(maxWidth: .infinity)
+                    }.scrollTargetLayout().frame(maxWidth: 660, alignment: .leading).padding(24).frame(maxWidth: .infinity)
                     .onGeometryChange(for: Double.self) { frame in
                         let distance = max(1, frame.size.height - viewport.size.height)
                         return min(1, max(0, -frame.frame(in: .scrollView).minY / distance))
                     } action: { value in
                         if ready && value.isFinite { progress.record(value) }
                     }.id("ArticleBody")
-                }.task {
+                }
+                .modifier(VisiblePassage(progress: progress, pages: pages.map(\.anchor)))
+                .task {
                     await Task.yield()
+                    guard !Task.isCancelled else { return }
                     ready = true
-                    if paper.position.textFraction == nil && paper.position.index > 0 {
+                    if paper.position.index > 0 && blocks.indices.contains(paper.position.index) && progress.fraction < 0.999 {
                         proxy.scrollTo(paper.position.index, anchor: .top)
                     } else if progress.fraction > 0 {
                         proxy.scrollTo("ArticleBody", anchor: UnitPoint(x: 0.5, y: progress.fraction))
@@ -323,12 +323,18 @@ struct ArticleReader: View {
     private func icon(_ name: String) -> some View {
         Image(systemName: name).font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
     }
+    private func leave() {
+        guard library.reader?.id == paper.id else { return }
+        library.reader = nil
+        save()
+    }
     private func save() {
         let fraction = progress.fraction
         guard ready, let current = library.paper(paper.id), current.layoutID == paper.layoutID,
               current.position.textFraction != fraction else { return }
         progress.saved = .now
-        library.commit { $0.save(paper.id, Position(textFraction: fraction), text: true) }
+        let anchor = min(max(0, current.count - 1), max(0, progress.anchor))
+        library.commit { $0.save(paper.id, Position(index: anchor, textFraction: fraction), text: true) }
     }
     private func finish() {
         save()
@@ -352,10 +358,11 @@ extension Article.Block {
 }
 
 // Geometry changes at scroll speed. Only the small footer views observe it.
-// Keep the full layout stable so fractional restores work for variable-height rows.
+// Store the top paragraph as well as the estimated fraction for lazy content.
 @Observable private final class ReaderProgress {
     var fraction = 0.0
     var page = 0
+    var anchor = 0
     var saved = ContinuousClock.now
     private var moved = ContinuousClock.now
 
@@ -366,6 +373,21 @@ extension Article.Block {
 
     var shouldSave: Bool {
         moved.duration(to: .now) > .milliseconds(400) || saved.duration(to: .now) > .seconds(10)
+    }
+}
+
+private struct VisiblePassage: ViewModifier {
+    let progress: ReaderProgress
+    let pages: [Int]
+    @State private var top: Int?
+
+    func body(content: Content) -> some View {
+        content.scrollPosition(id: $top, anchor: .top)
+            .onChange(of: top) { _, value in
+                guard let value else { return }
+                progress.anchor = value
+                progress.page = pages.lastIndex { $0 <= value } ?? 0
+            }
     }
 }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class Library: ObservableObject {
@@ -14,6 +15,9 @@ final class Library: ObservableObject {
     private func progress(_ page: Int, _ total: Int) {
         pageProgress = "Reading page \(page) of \(total)…"
     }
+    @Published var duplicatePaste: UUID?
+    private var transfer: Progress?
+    private var pasteToken: UUID?
     @Published var pending = 0
     @Published var pendingDocuments = 0
     private let disk: Archive
@@ -276,7 +280,7 @@ final class Library: ObservableObject {
                     updated.index = matches.min { abs($0 - expected) < abs($1 - expected) } ?? lower
                     return updated
                 }
-                if next.position.index >= blocks.count { next.position.index = 0 }
+                if format == .folioscan || next.position.index >= blocks.count { next.position.index = 0 }
                 guard commit({ shelf in
                     if let index = shelf.papers.firstIndex(where: { $0.id == id }) { shelf.papers[index] = next }
                 }) else { return }
@@ -288,18 +292,72 @@ final class Library: ObservableObject {
         }
     }
 
-    func add(_ input: Intake, start: Bool = true) {
+    // The system may still be transferring a Universal Clipboard item.
+    // Own a single request and ignore late completions after cancellation.
+    func paste(_ provider: NSItemProvider) {
+        guard !busy, reader == nil, showingDocuments else { return }
+        duplicatePaste = nil
+        let token = UUID()
+        pasteToken = token
+        busy = true
+        pageProgress = "Receiving clipboard…"
+        let finish: (String?) -> Void = { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.pasteToken == token else { return }
+                self.endTransfer()
+                guard self.reader == nil, self.showingDocuments else { return }
+                guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    self.error = "No text received. Copy the text again or use + to choose a file."
+                    return
+                }
+                self.add(.markdown(value), fromClipboard: true)
+            }
+        }
+        if provider.canLoadObject(ofClass: NSString.self) {
+            transfer = provider.loadObject(ofClass: NSString.self) { object, _ in
+                finish(object as? String)
+            }
+        } else if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .plainText) == true }) {
+            transfer = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+                finish(data.flatMap { String(data: $0, encoding: .utf8) })
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            transfer = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                guard let url = object as? URL, !url.isFileURL else { finish(nil); return }
+                finish(url.absoluteString)
+            }
+        } else { finish(nil) }
+    }
+
+    private func endTransfer() {
+        pasteToken = nil
+        transfer = nil
+        pageProgress = nil
+        busy = false
+    }
+
+    func add(_ input: Intake, start: Bool = true, fromClipboard: Bool = false) {
         guard !busy else { return }
         busy = true
         job = Task {
             defer { pageProgress = nil; busy = false; job = nil; refreshInbox() }
             do {
+                let existing = fromClipboard ? Set(shelf.documents.map(\.id)) : []
                 let paper = try await importItem(input)
-                if start { open(paper.id) }
+                if existing.contains(paper.id) {
+                    duplicatePaste = paper.id
+                } else if start && (!fromClipboard || (showingDocuments && reader == nil)) {
+                    open(paper.id)
+                }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
-    func cancel() { job?.cancel() }
+    func cancel() {
+        if pasteToken != nil {
+            transfer?.cancel()
+            endTransfer()
+        } else { job?.cancel() }
+    }
     private func inbox(documents: Bool) -> [URL] {
         guard let group, let dir = try? Bridge.inbox(group) else { return [] }
         return ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])

@@ -501,6 +501,25 @@ struct Checks {
                    "Paste a Markdown handoff with the same title, bytes and identity as a file import")
         let noHeading = try await Intake.markdown("\n  Release notes\n\nCheck the index.").prepare()
         try expect(noHeading.0.title == "Release notes" && noHeading.0.document == .md, "Use the first meaningful line for untitled pastes")
+        let clipboard = Library(folder: root.appendingPathComponent("paste"), group: nil)
+        clipboard.showingDocuments = true
+        let provider = NSItemProvider(object: markdown as NSString)
+        clipboard.paste(provider)
+        clipboard.paste(provider)
+        while clipboard.busy { try await Task.sleep(for: .milliseconds(10)) }
+        let firstID = clipboard.reader?.id
+        try expect(firstID != nil && clipboard.shelf.documents.count == 1, "Open a single document on the first paste")
+        clipboard.reader = nil
+        clipboard.paste(provider)
+        while clipboard.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(clipboard.duplicatePaste == firstID && clipboard.reader == nil && clipboard.shelf.documents.count == 1,
+                   "Stay on the document list when the clipboard repeats old content")
+        clipboard.paste(NSItemProvider(object: "Cancelled paste" as NSString))
+        clipboard.cancel()
+        clipboard.paste(NSItemProvider(object: #"$\alpha+\beta$"# as NSString))
+        while clipboard.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(clipboard.reader?.title == "Math notes" && clipboard.shelf.documents.count == 2 &&
+                   clipboard.duplicatePaste == nil, "Ignore a cancelled transfer and title a formula-first paste")
         let blank = try? await Intake.markdown("   ").prepare()
         let oversized = try? await Intake.markdown(String(repeating: "a", count: SharedDocument.limit + 1)).prepare()
         try expect(blank == nil && oversized == nil, "Reject empty or oversized pasted documents")
@@ -740,6 +759,31 @@ struct Checks {
                    "Respect code languages, ambiguous assignments and explicit math fences")
         try expect(equations(AttributedString("Compare xⱼ to y₁₂.")).map(\.latex) == ["x_{j}", "y_{12}"],
                    "Typeset Unicode subscripts in prose")
+        let derived = MathSource.fence("""
+        AVG(x_A)² − AVG(x_B)² = 2 mean(t·z) + AVG(z)²
+        f_A − f_B = [mean(t·z) + AVG(z)²] /
+        [s_i² (f_A + f_B)]
+        """, language: nil)
+        try expect(derived.count == 2 && derived[0].formula.latex.contains("^{2}") &&
+                   derived[1].formula.latex.contains(#"\frac{"#) && derived[1].formula.latex.contains(#"\mathrm{mean}"#),
+                   "Recognise differences, powers and bracketed fractions in a mathematical fence")
+        try expect(MathSource.nativeLaTeX(#"\circlearrowleft \circlearrowright"#) == "↺ ↻" &&
+                   equations(AttributedString("Use x_A and x_B, keep long_key.")).map(\.latex) == ["x_A","x_B"],
+                   "Support circular arrows and short indexed variables without changing identifiers")
+        let cells = [ImageDocument.Region("Price", CGRect(x: 0.1, y: 0.52, width: 0.1, height: 0.03)),
+                     .init("Quantity", CGRect(x: 0.3, y: 0.52, width: 0.1, height: 0.03)),
+                     .init("5", CGRect(x: 0.1, y: 0.45, width: 0.02, height: 0.02)),
+                     .init("Body", CGRect(x: 0.55, y: 0.45, width: 0.3, height: 0.05))]
+        let grouped = ImageDocument.groupingTables([CGRect(x: 0.08, y: 0.42, width: 0.36, height: 0.14)], in: cells)
+        try expect(grouped.count == 2 && grouped[0].table && grouped[0].text == "Price Quantity 5" &&
+                   grouped[1].text == "Body", "Keep the header and numeric cells in one table without consuming adjacent prose")
+        let sampleColumns = [0.55, 0.06].flatMap { x in
+            [0.1, 0.7].map { y in ImageDocument.Region(String(repeating: "word ", count: 16),
+                CGRect(x: x, y: y, width: 0.38, height: 0.09)) }
+        }
+        let ordered = ImageDocument.readingOrder(sampleColumns)
+        try expect(ordered.map(\.box.minX) == [0.06,0.06,0.55,0.55] && ordered[0].box.maxY > ordered[1].box.maxY,
+                   "Read repeated body columns top to bottom and left to right")
         let formulaBox = CGRect(x: 0.2, y: 0.3, width: 0.5, height: 0.2)
         let bounds = ImageDocument.detailBounds(formulaBox, in: [
             .init("Body", CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.09))
