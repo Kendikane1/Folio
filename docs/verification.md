@@ -1,5 +1,28 @@
 # Verification record
 
+## Build 11 · Document refresh and scrolling · 16 December 2026
+
+Use **… → Refresh formatting** on a document or in its reader. [Refresh and replacement](../App/Library.swift) and [page recognition](../App/ImageDocument.swift) are covered by [native checks](../Tests/Checks.swift). On Apple silicon with macOS 26.3, Xcode 26.6 and a reused compiler module cache, `Tests/check.sh` passed 156 checks and `Tests/check.sh --network` passed 172 including arXiv. [Selected output and timings](results/reader-refresh.txt) include a cancelled refresh, byte equality of saved page images, retained progress and quotes, a legacy post and Markdown equation recognition.
+
+The [simulator tests](../Tests/FolioUITests.swift) `testDefinitionRefresh` and `testImageDocument` passed together on iPhone 15 Pro with iOS 26.5. They cover the reader menu, the document list, rename persistence, typeset definitions and original page navigation. Use the Xcode command below for build 10 with these two test names. An early check missed the transient confirmation after the menu closed. The confirmation now lasts three seconds and the Markdown test checks immediately. The unsigned Release build included both extensions and math fonts. The paired iPhone reported build 11 after installation. Timing measurements used the simulator and Mac.
+
+The broader simulator suite also exercised the Files picker, wide equations and PDF resume. A wide-equation swipe failed in one run and passed in isolation. The PDF test repeatedly reopened on a later page after switching modes. The scrolling measurements below concern the document reader.
+
+### Scrolling
+
+The [scroll probe](../Tests/ScrollProbe.swift) drives a UIKit scroll view from the main actor in Debug. It requests 100 changes of 40 points with a 16 ms sleep after each. Lower elapsed time is better. Each run ended at 4,000 points on the same saved eight-page document with 250 blocks, 40 crops and a height of 27,337.33 points. In [three runs per version](results/reader-refresh.txt), the median elapsed time went from 5.28 s to 1.82 s. Calls to construct paragraph views during each loop fell from 20,200 to zero. The footer still updates. The probe measures main actor scheduling and view work including the requested sleeps. It cannot measure displayed frames, touch latency or physical iPhone performance.
+
+To repeat the comparison, use disposable source copies of `fa7940b` and this revision and a dedicated simulator. The probe is excluded from app targets.
+
+1. Append the probe file to `App/SimulatorFixture.swift` in each copy. Immediately before `return db`, open the first saved document with `if let item = db.shelf.documents.first { db.open(item.id) }` and start `Task { await ScrollProbe.run() }`.
+2. Add `ScrollProbe.calls += 1` as the first statement of `paragraph(_:)` in `App/ArticleReader.swift`. Build only for the Debug simulator.
+3. Set `FOLIO_UI_RUN` to a fresh UUID and `FOLIO_UI_POST` to a public photo post URL for the first launch. Choose a long document exceeding 5,000 points. Remove the URL after import. Keep the same UUID, app identifier and data container across launches and builds. Install updates over the app.
+4. Read and move the `Documents/probe` file out of the simulator app container after each run. Check the ending position and height before comparing. The p95 field is the 95th sorted loop interval in seconds. The fixture uses third-party material and is excluded. Different posts, machine load and recognition versions can change the result.
+
+### Repeat sharing
+
+Follow the [public photo post check](#public-photo-post-check). Three additional shares of the same URL now exercise duplicate detection. The [recorded runs](results/reader-refresh.txt) used the same eight-image source, first with the repeat loop copied into `fa7940b`, then with this revision. Median time from handing off the URL to selecting the saved reader went from 16.97 s to 0.015 s. The check polls every 10 ms. The earlier path downloaded the images and repeated recognition. The current path checks the local copy. These numbers exclude initial import and rendering. Network latency affects the earlier path.
+
 ## Build 10 · Equations and document structure · 16 December 2026
 
 <img src="math-light.png" width="240" alt="Quadratic formula and Gaussian integral in light mode"> <img src="math-dark.png" width="240" alt="The same equations in dark mode">

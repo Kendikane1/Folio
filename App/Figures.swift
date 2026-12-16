@@ -47,12 +47,21 @@ struct FigureOptions: View {
     }
 }
 
+private actor ThumbnailDecoder {
+    static let shared = ThumbnailDecoder()
+    func decode(_ figure: Figure, pdf: URL?, pixels: Int) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        return figure.bitmap(pdf, pixels: pixels)
+    }
+}
+
 private struct Artwork: View {
     let figure: Figure
     let pdf: URL?
     var pixels = 1080
     @State private var bitmap: CGImage?
     @State private var failed = false
+    @State private var nearby = false
 
     var body: some View {
         Color.white.aspectRatio(figure.ratio, contentMode: .fit)
@@ -61,12 +70,15 @@ private struct Artwork: View {
                     Image(decorative: bitmap, scale: 1).resizable().scaledToFit()
                 } else if failed {
                     Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.gray)
-                } else { ProgressView().tint(.gray).controlSize(.small) }
+                } else if nearby { ProgressView().tint(.gray).controlSize(.small) }
             }
-            .task(id: figure.id) {
-                let value = await Task.detached(priority: .userInitiated) { [figure, pdf, pixels] in
-                    figure.bitmap(pdf, pixels: pixels)
-                }.value
+            .onGeometryChange(for: Bool.self) { proxy in
+                let rect = proxy.frame(in: .scrollView)
+                return rect.maxY > -900 && rect.minY < 2100
+            } action: { nearby = $0 }
+            .task(id: nearby ? figure.id : nil) {
+                guard nearby else { bitmap = nil; return }
+                let value = await ThumbnailDecoder.shared.decode(figure, pdf: pdf, pixels: pixels)
                 guard !Task.isCancelled else { return }
                 bitmap = value
                 failed = value == nil

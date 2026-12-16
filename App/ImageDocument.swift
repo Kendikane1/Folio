@@ -18,7 +18,7 @@ struct ImageDocument: Codable {
 
     typealias Progress = @MainActor (Int, Int) -> Void
 
-    static func prepare(count: Int, title: String? = nil, post: URL? = nil,
+    static func prepare(count: Int, title: String? = nil, post: URL? = nil, reusePages: Bool = false,
                         progress: Progress = { _, _ in }, load: (Int) async throws -> Data) async throws -> (Paper, Data) {
         guard (1...PageIssue.maxPages).contains(count) else { throw PageIssue.limit }
         var book = ImageDocument(post: post)
@@ -38,7 +38,7 @@ struct ImageDocument: Codable {
                       let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
                       (1...32_768).contains(w), (1...32_768).contains(h), w * h <= 100_000_000,
                       let image = ArticleArt.thumbnail(source, limit: 3000),
-                      let bytes = ArticleArt.encoded(image, png: false) else { throw PageIssue.unreadable }
+                      let bytes = reusePages ? data : ArticleArt.encoded(image, png: false) else { throw PageIssue.unreadable }
                 return (image, bytes)
             }
             var paragraphs = await recognize(image)
@@ -71,6 +71,7 @@ struct ImageDocument: Codable {
         var paper = Paper(title: name, byline: "\(credit) · \(count) \(count == 1 ? "page" : "pages")",
                           hash: "images:" + Data(hash.finalize()).base64EncodedString(), count: book.blocks.count)
         paper.document = .folioscan
+        paper.postID = post.flatMap { PhotoPost($0.absoluteString)?.id }
         paper.minutes = max(1, (words + 219) / 220)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -134,6 +135,17 @@ struct ImageDocument: Codable {
         }
     }
 
+    // Keep the margin around a diagram inside the gap to the adjacent text.
+    // Vision coordinates start at the bottom left.
+    static func detailBounds(_ area: CGRect, in rows: [Region], padding: CGFloat) -> CGRect {
+        var top = area.maxY + padding, bottom = area.minY - padding
+        for row in rows where row.box.maxX > area.minX && row.box.minX < area.maxX {
+            if row.box.minY >= area.maxY { top = min(top, (area.maxY + row.box.minY) / 2) }
+            if row.box.maxY <= area.minY { bottom = max(bottom, (area.minY + row.box.maxY) / 2) }
+        }
+        return CGRect(x: area.minX, y: bottom, width: area.width, height: top - bottom)
+    }
+
     /// A chart or table can yield a jumble of disconnected labels. Keep a
     /// zoomable crop for dense groups and retain the full page in every case.
     private mutating func append(_ regions: [Region], image: CGImage) {
@@ -162,10 +174,11 @@ struct ImageDocument: Codable {
                     box = box.union(next.box)
                     stop += 1
                 }
+                box = Self.detailBounds(box, in: regions, padding: min(box.height * 0.55, 0.015))
                 let width = CGFloat(image.width), height = CGFloat(image.height)
                 let rect = CGRect(x: box.minX * width, y: (1 - box.maxY) * height,
                                   width: box.width * width, height: box.height * height)
-                    .insetBy(dx: -0.018 * width, dy: -min(box.height * 0.55, 0.015) * height)
+                    .insetBy(dx: -0.018 * width, dy: 0)
                     .intersection(CGRect(x: 0, y: 0, width: width, height: height))
                 if let crop = image.cropping(to: rect), let bytes = ArticleArt.encoded(crop, png: false) {
                     let text = regions[(i - 1)..<stop].map(\.text).joined(separator: " ")
@@ -178,19 +191,35 @@ struct ImageDocument: Codable {
             var area = row.box
             var end = i
             if row.box.width < 0.31 && row.text.count < 55 && !Self.isTitle(row.text) {
+                // Axis values and the legend can be on opposite sides of a chart.
+                let axis = row.text.count < 14 && row.text.contains(where: \.isNumber)
                 while end < regions.count {
                     let next = regions[end]
                     guard next.box.width < 0.31, next.text.count < 55, !Self.isTitle(next.text),
-                          area.insetBy(dx: -0.19, dy: -0.08).intersects(next.box),
+                          area.insetBy(dx: axis ? -0.26 : -0.19, dy: -0.08).intersects(next.box),
                           area.union(next.box).width < 0.55 else { break }
                     area = area.union(next.box)
                     end += 1
                 }
             }
             if end - i >= 3 && area.height > 0.035 && details.count < 80 {
+                if end < regions.count {
+                    let caption = regions[end]
+                    if caption.box.height < 0.019, caption.box.width < 0.37, caption.text.count <= 85,
+                       !Self.isTitle(caption.text), abs(caption.box.midX - area.midX) < 0.08,
+                       (0...0.026).contains(area.minY - caption.box.maxY) {
+                        area = area.union(caption.box)
+                        end += 1
+                    }
+                }
+                area = Self.detailBounds(area, in: regions, padding: 0.025)
+                // Include ticks beyond the recognised labels without crossing the gutter.
+                var left = area.minX - 0.07, right = area.maxX + 0.07
+                if area.maxX <= 0.5 { right = min(0.5, right) }
+                if area.minX >= 0.5 { left = max(0.5, left) }
                 let w = CGFloat(image.width), h = CGFloat(image.height)
-                let rect = CGRect(x: area.minX * w, y: (1 - area.maxY) * h, width: area.width * w, height: area.height * h)
-                    .insetBy(dx: -0.04 * w, dy: -0.025 * h).intersection(CGRect(x: 0, y: 0, width: w, height: h))
+                let rect = CGRect(x: left * w, y: (1 - area.maxY) * h, width: (right - left) * w, height: area.height * h)
+                    .intersection(CGRect(x: 0, y: 0, width: w, height: h))
                 if let crop = image.cropping(to: rect), let bytes = ArticleArt.encoded(crop, png: false) {
                     details.append(Figure(anchor: blocks.count, caption: "Page \(pages.count) detail", image: bytes))
                     blocks.append(.init(kind: .caption, text: "Detail from page \(pages.count)", links: []))
@@ -198,12 +227,15 @@ struct ImageDocument: Codable {
                     continue
                 }
             }
-            // Vision sometimes breaks a sentence around a drop cap.
+            // Join unfinished sentences split by a drop cap or a column break.
+            let previous = regions[max(0, i - 2)].box
+            let sameColumn = abs(previous.midX - row.box.midX) < 0.12 && abs(previous.minY - row.box.maxY) < 0.025
+            let nextColumn = previous.minY < 0.14 && row.box.maxY > 0.65 &&
+                previous.maxX < row.box.minX && previous.width > 0.3 && row.box.width > 0.3
             if blocks.count > start, blocks.last?.kind == .paragraph, i >= 2, !Self.isTitle(regions[i - 2].text),
                row.text.first?.isLowercase == true, row.text.count > 35,
-               let last = blocks.last?.text.last, last.isLetter,
-               abs(regions[i - 2].box.midX - row.box.midX) < 0.12,
-               abs(regions[i - 2].box.minY - row.box.maxY) < 0.025 {
+               let last = blocks.last?.text.last, last.isLetter || last.isNumber || last == ",",
+               sameColumn || nextColumn {
                 blocks[blocks.count - 1].text += " " + row.text
             } else {
                 blocks.append(.init(kind: .paragraph, text: row.text, links: []))

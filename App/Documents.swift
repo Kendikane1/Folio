@@ -144,6 +144,9 @@ struct DocumentsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
             Menu {
+                Button { library.refreshDocument(paper.id) } label: {
+                    Label("Refresh formatting", systemImage: "arrow.clockwise")
+                }
                 Button { draft = paper.title; renaming = paper } label: { Label("Rename", systemImage: "pencil") }
                 if paper.document == .folioscan {
                     PageShare(file: library.file(paper), title: paper.title)
@@ -166,6 +169,23 @@ struct DocumentPassage: View {
     var body: some View {
         if style.divider {
             Divider()
+        } else if !style.equations.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(style.equations.indices, id: \.self) { i in
+                    let row = style.equations[i]
+                    let equation = MathText(AttributedString(row.formula.source), size: size * 0.92, formula: row.formula)
+                    let note = Text(verbatim: row.note).font(.system(size: size * 0.92, design: .serif))
+                        .lineSpacing(size * 0.22).fixedSize(horizontal: false, vertical: true)
+                    if row.formula.display {
+                        VStack(spacing: 3) {
+                            equation
+                            if !row.note.isEmpty { note.foregroundStyle(.secondary) }
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) { equation.fixedSize(); note }
+                    }
+                }
+            }.padding(.vertical, 8)
         } else if !style.table.isEmpty {
             ScrollView(.horizontal) {
                 Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 10) {

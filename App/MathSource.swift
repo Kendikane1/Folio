@@ -18,6 +18,7 @@ enum MathSource {
         "(?ms:^[ ]{0,3}(`{3,}|~{3,})[^\\n]*\\n.*?(?:^[ ]{0,3}\\1[ \\t]*$|\\z))",
         "(`+)[^`\\n]*?\\2",
         #"\\\$"#,
+        #"(?<![\p{L}\d_])[A-Za-zΑ-Ωα-ω][₀-₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ]+(?![\p{L}\d_])"#,
         #"(?<!\\)\$\$[\s\S]{1,4096}?(?<!\\)\$\$"#,
         #"(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n]){1,1024}?(?<![\s\\])\$(?![\d$])"#,
         #"(?<!\\)\\\([\s\S]{1,2048}?\\\)"#,
@@ -27,7 +28,7 @@ enum MathSource {
     ].joined(separator: "|"))
 
     private static func matches(_ value: String) -> [NSTextCheckingResult] {
-        guard value.contains("$") || value.contains("\\") else { return [] }
+        guard value.contains("$") || value.contains("\\") || value.contains(where: hasScript) else { return [] }
         return tokens.matches(in: value, range: NSRange(value.startIndex..., in: value))
     }
 
@@ -98,6 +99,13 @@ enum MathSource {
                       let range = Range(hit.range, in: raw) else { continue }
                 let token = String(raw[range])
                 guard token != #"\$"# else { continue }
+                if let lastCharacter = token.last, hasScript(lastCharacter), token.first?.isLetter == true {
+                    pending.append(AttributedString(String(raw[last..<range.lowerBound]), attributes: run.attributes))
+                    flush()
+                    parts.append(.equation(.init(source: token, latex: notation(token), display: false)))
+                    last = range.upperBound
+                    continue
+                }
                 let bare = token.hasPrefix("\\") && !token.hasPrefix(#"\("#) && !token.hasPrefix(#"\["#)
                 let inline = token.hasPrefix("$") && !token.hasPrefix("$$")
                 let depth = bare ? 0 : inline ? 1 : 2
@@ -136,5 +144,86 @@ extension MathSource {
             if depth < 0 || depth > 24 || commands > 96 || cells > 64 { return false }
         }
         return depth == 0 && !escaped
+    }
+}
+
+extension MathSource {
+    struct EquationLine {
+        let formula: Formula
+        var note: String = ""
+    }
+
+    private static let scripts = Dictionary(uniqueKeysWithValues:
+        zip("₀₁₂₃₄₅₆₇₈₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", "0123456789aehijklmnoprstuvx"))
+    private static let greek = Dictionary(uniqueKeysWithValues:
+        zip("αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΥΦΨΩ",
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega".split(separator: " ")))
+
+    static func hasScript(_ c: Character) -> Bool { !c.isASCII && scripts[c] != nil }
+
+    private static func notation(_ value: String) -> String {
+        var result = "", subscriptText = ""
+        func flush() {
+            if !subscriptText.isEmpty {
+                result += "_{" + subscriptText + "}"
+                subscriptText = ""
+            }
+        }
+        for c in value {
+            if let sub = scripts[c] { subscriptText.append(sub); continue }
+            flush()
+            if let name = greek[c] { result += "\\" + name + " " }
+            else if c == "−" { result += "-" }
+            else if c == "×" { result += "\\times " }
+            else if c == "·" { result += "\\cdot " }
+            else { result.append(c) }
+        }
+        flush()
+        return result.replacingOccurrences(of: #"\b([A-Z]{2,8})(?=\()"#, with: #"\\mathrm{$1}"#, options: .regularExpression)
+    }
+
+    /// Only infer a group of definitions with mathematical left-hand sides.
+    /// A language tag, a program statement or an ambiguous line keeps the entire fence literal.
+    static func fence(_ source: String, language: String?) -> [EquationLine] {
+        guard source.utf8.count <= 4096 else { return [] }
+        let tag = language?.lowercased() ?? ""
+        let body = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return [] }
+        if ["math", "tex", "latex"].contains(tag) {
+            if case .equation(let item) = parts(AttributedString(body)).first, item.source == body {
+                return [.init(formula: .init(source: body, latex: item.latex, display: true))]
+            }
+            if body.contains("\\") || !body.contains("\n") {
+                guard supportsLayout(body) else { return [] }
+                return [.init(formula: .init(source: body, latex: body, display: true))]
+            }
+        } else if !["", "text", "plain", "plaintext"].contains(tag) { return [] }
+
+        let lines = body.split(whereSeparator: \.isNewline)
+        guard (2...20).contains(lines.count) else { return [] }
+        var result: [EquationLine] = []
+        var distinct = false
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard let match = line.wholeMatch(of: #/([A-Za-zΑ-Ωα-ω](?:_[a-zA-Z0-9]|[₀-₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ]+)?(?:\([a-zA-Z0-9, ]+\)|\[[a-zA-Z0-9, ]+\])?)\s*=\s*([^=].*)/#),
+                  line.count <= 240, !line.contains("//"), !line.contains("**"),
+                  !line.contains(where: { ";#\"'{}\\:$".contains($0) }) else { return [] }
+            let lhs = String(match.1)
+            distinct = distinct || lhs.contains("(") || lhs.contains(where: hasScript)
+            let rhs = String(match.2)
+            let condition = rhs.firstMatch(of: #/\s+(?:with|where|for)\s+/#)
+            let expression = condition.map { String(rhs[..<$0.range.lowerBound]) } ?? rhs
+            let note = condition.map { rhs[$0.range.lowerBound...].trimmingCharacters(in: .whitespaces) } ?? ""
+            guard !expression.contains("="), !rhs.contains("==") else { return [] }
+            if expression.contains(#/[a-z]{2,}\s+[a-z]{2,}/#) {
+                result.append(.init(formula: .init(source: lhs + " =", latex: notation(lhs) + " =", display: false),
+                                    note: rhs))
+            } else {
+                guard !expression.contains(#/[a-z]{3,}\b(?!\()/#) else { return [] }
+                let eq = lhs + " = " + expression
+                result.append(.init(formula: .init(source: eq, latex: notation(eq), display: true), note: note))
+            }
+        }
+        return distinct ? result : []
     }
 }

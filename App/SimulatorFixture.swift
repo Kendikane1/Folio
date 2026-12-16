@@ -88,6 +88,25 @@ extension Library {
             Inline code `$a_i$` and unsupported $\unknown{x}$ stay literal.
             """#))
         }
+        if ProcessInfo.processInfo.environment["FOLIO_UI_MATH"] == "3" {
+            db.showingDocuments = true
+            db.add(.markdown("""
+            # Sample differences
+
+            Let pⱼ and qⱼ denote paired observations.
+
+            ~~~
+            d_A(i,j) = A(p_j) - A(q_i)
+            s_A(i,j) = RMS(d_A(i,j)) / b_j
+            V[i,k] = s_A(i,j) − s_B(i,j)    with k = i + j
+            Ψ₁ = mean of the first group − mean of the second group
+            ~~~
+
+            ~~~python
+            rate_a = estimate(data)
+            ~~~
+            """))
+        }
         return db
     }
 }

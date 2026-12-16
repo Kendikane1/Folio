@@ -19,6 +19,7 @@ struct Root: View {
     @EnvironmentObject var library: Library
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
+    @State private var confirmation = false
     @State private var scope: LibraryScope = .all
     @State private var adding = false
     @State private var choosing = false
@@ -32,7 +33,7 @@ struct Root: View {
             Color.surface(scheme == .dark).ignoresSafeArea()
             if let paper = library.reader {
                 if paper.isArticle || paper.document != nil {
-                    ArticleReader(paper: paper, source: paper.source).id(paper.id)
+                    ArticleReader(paper: paper, source: paper.source).id(paper.layoutID ?? paper.id)
                 } else {
                     Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
                 }
@@ -50,6 +51,23 @@ struct Root: View {
                 }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
             }
         }.tint(.accent(scheme == .dark))
+        .overlay(alignment: .top) {
+            if confirmation {
+                Label("Formatting refreshed", systemImage: "checkmark.circle.fill")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("formattingConfirmation")
+                    .font(.subheadline.weight(.medium)).padding(12)
+                    .background(.regularMaterial, in: Capsule()).padding(.top, 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: library.refreshed) {
+            confirmation = library.refreshed != nil
+            if confirmation {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { confirmation = false }
+            }
+        }
         .sheet(isPresented: $adding, onDismiss: {
             if afterDismiss { afterDismiss = false; choosing = true }
         }) {

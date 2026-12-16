@@ -9,6 +9,7 @@ final class Library: ObservableObject {
     @Published var showingDocuments = false
     @Published private(set) var resumeRequest = 0
     @Published var busy = false
+    @Published private(set) var refreshed: UUID?
     @Published private(set) var pageProgress: String?
     private func progress(_ page: Int, _ total: Int) {
         pageProgress = "Reading page \(page) of \(total)…"
@@ -188,15 +189,112 @@ final class Library: ObservableObject {
         try smaller.write(to: path, options: .atomic)
     }
 
+    private func importItem(_ input: Intake) async throws -> Paper {
+        let post: PhotoPost?
+        switch input {
+        case .markdown(let text): post = PhotoPost(text)
+        case .remote(let link): post = PhotoPost(link.pdf.absoluteString)
+        default: post = nil
+        }
+        if let post {
+            expireArchive()
+            for item in shelf.papers where item.document == .folioscan {
+                if let known = item.postID {
+                    guard known == post.id else { continue }
+                } else if !item.byline.hasPrefix("X ·") { continue }
+                // Older copies only recorded the URL inside the offline book.
+                let path = file(item)
+                let saved = await Task.detached {
+                    (try? ImageDocument.load(path))?.post.flatMap { PhotoPost($0.absoluteString)?.id }
+                }.value
+                try Task.checkCancellation()
+                guard saved == post.id, paper(item.id)?.layoutID == item.layoutID else { continue }
+                if item.archivedAt != nil { restore(item.id) }
+                guard let copy = paper(item.id), copy.archivedAt == nil else { throw ImportIssue.storage }
+                return copy
+            }
+        }
+        let result = try await input.prepare(progress: progress)
+        try Task.checkCancellation()
+        return try store(result)
+    }
+
+    func refreshDocument(_ id: UUID) {
+        guard writable, !busy, let item = paper(id), let format = item.document, item.archivedAt == nil else { return }
+        busy = true
+        refreshed = nil
+        pageProgress = "Refreshing formatting…"
+        job = Task {
+            defer { pageProgress = nil; busy = false; job = nil }
+            let source = file(item)
+            var next = item
+            next.layoutID = UUID()
+            let destination = file(next)
+            var staged = false
+            defer { if staged { try? FileManager.default.removeItem(at: destination) } }
+            do {
+                let blocks: [Article.Block]
+                var oldPages: [Int] = [], newPages: [Int] = []
+                if format == .folioscan {
+                    let old = try await Task.detached { try ImageDocument.load(source) }.value
+                    let result = try await ImageDocument.prepare(count: old.pages.count, post: old.post,
+                                                                reusePages: true, progress: progress) { i in
+                        guard let image = old.pages[i].image else { throw PageIssue.unreadable }
+                        return image
+                    }
+                    try Task.checkCancellation()
+                    // Switch the index only after the complete new file can be reopened.
+                    staged = true
+                    let book = try await Task.detached {
+                        try result.1.write(to: destination, options: .atomic)
+                        return try ImageDocument.load(destination)
+                    }.value
+                    guard book.pages.count == old.pages.count else { throw PageIssue.unreadable }
+                    oldPages = old.pages.map(\.anchor)
+                    newPages = book.pages.map(\.anchor)
+                    blocks = book.blocks.map(ImageDocument.structured)
+                    next.postID = result.0.postID
+                    next.minutes = result.0.minutes
+                } else {
+                    let doc = try await Task.detached { try DocumentText(Data(contentsOf: source), format: format) }.value
+                    blocks = doc.blocks
+                    let words = blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+                    next.minutes = max(1, (words + 219) / 220)
+                }
+                try Task.checkCancellation()
+                guard paper(id) == item else { throw ImportIssue.storage }
+                next.count = blocks.count
+                next.marks = item.marks.map { mark in
+                    var updated = mark
+                    let page = oldPages.lastIndex { $0 <= mark.index }
+                    let lower = page.map { newPages[$0] } ?? 0
+                    let upper = page.flatMap { $0 + 1 < newPages.count ? newPages[$0 + 1] : nil } ?? blocks.count
+                    let expected = lower + mark.index - (page.map { oldPages[$0] } ?? 0)
+                    let matches = (lower..<upper).filter { blocks[$0].text == mark.text }
+                    // Keep an unmatched quote navigable at its original page, without
+                    // painting a different passage just because its index was reused.
+                    updated.index = matches.min { abs($0 - expected) < abs($1 - expected) } ?? lower
+                    return updated
+                }
+                if next.position.index >= blocks.count { next.position.index = 0 }
+                guard commit({ shelf in
+                    if let index = shelf.papers.firstIndex(where: { $0.id == id }) { shelf.papers[index] = next }
+                }) else { return }
+                staged = false
+                if reader?.id == id { reader = next }
+                refreshed = UUID()
+                if source != destination { try FileManager.default.removeItem(at: source) }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+
     func add(_ input: Intake, start: Bool = true) {
         guard !busy else { return }
         busy = true
         job = Task {
             defer { pageProgress = nil; busy = false; job = nil; refreshInbox() }
             do {
-                let result = try await input.prepare(progress: progress)
-                try Task.checkCancellation()
-                let paper = try store(result)
+                let paper = try await importItem(input)
                 if start { open(paper.id) }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -235,9 +333,7 @@ final class Library: ObservableObject {
                     case "pdf": input = .local(item)
                     default: input = .remote(try PaperLink(String(contentsOf: item, encoding: .utf8)))
                     }
-                    let result = try await input.prepare(progress: progress)
-                    try Task.checkCancellation()
-                    let saved = try store(result)
+                    let saved = try await importItem(input)
                     if documents && items.count == 1 && saved.document == .folioscan {
                         open(saved.id)
                     }

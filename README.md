@@ -21,6 +21,10 @@ Go to **… → Documents** in the library. Try the [sample Markdown handoff](do
 
 To change the title, choose **… → Rename** beside a document. The filename, text, position and highlights stay intact. Papers and articles keep their imported titles.
 
+To update a saved copy, choose **… → Refresh formatting** beside it or inside the reader. Markdown and text already use the current renderer on open. Refresh also recounts the blocks and reading time. For images, it reruns text recognition and rebuilds diagram crops from the saved pages, even offline. This can take a few seconds per page. Leave space for a second copy during the refresh.
+
+The title and reading percentage stay in place. Changes to the layout can move the exact sentence. Folio matches highlights by text on the same page. If recognition changes the wording, the original quote stays in the highlights list and jumps to that page. In text files, unmatched quotes jump to the first block.
+
 Documents have their own search and stay off the main shelf and widgets. They count toward **Storage** and can use the same 14-day **Archive**. Folio copies each file. Later edits in Files require a new import. Identical bytes with the same extension reopen the saved copy. Changed content creates another copy.
 
 Use UTF-8 files up to 512 KB. The reader limits documents to 2,500 blocks and Markdown tables to 500 rows including the header and 32 columns. Embedded images are not fetched. Relative links and local paths remain inactive. Use **Share original** to access the complete file.
@@ -30,7 +34,7 @@ Use UTF-8 files up to 512 KB. The reader limits documents to 2,500 blocks and Ma
 Open **… → Documents**. A set of pages becomes one offline document.
 
 - **Photos** — tap the photo icon next to **+** and select images in reading order. The selection badges show the page numbers. You can also share a group of images from Photos using **Save to Folio**. In that case Folio uses the order supplied by the sharing app.
-- **X** — copy a public photo post link and tap **Paste**, or share its URL using **Save to Folio**. In Folio, tap **Documents → Import shared documents** for pending shares. Folio checks the public post for numbered photos and requests the images from X’s media host. It skips images from replies. Sign-in prompts, missing photos or changes in X’s page format can prevent this. Save the pages to Photos if the link fails.
+- **X** — copy a public photo post link and tap **Paste**, or share its URL using **Save to Folio**. In Folio, tap **Documents → Import shared documents** for pending shares. A repeat share of the same post ID reopens the saved copy, including a copy still in the Archive. For new posts, Folio checks the public post for numbered photos and requests the images from X’s media host. It skips images from replies. Sign-in prompts, missing photos or changes in X’s page format can prevent this. Save the pages to Photos if the link fails.
 - **Reading** — tap a page heading or the page icon to check the original layout. Pinch or double-tap to zoom, use the arrows to turn pages and tap **Reading** to return. Hold a paragraph for highlighting. Choose **Share pages as PDF** to export the page images.
 
 Folio uses Apple Vision on device. iOS 26 and later use document recognition with a line recognition fallback. Older versions use line recognition. Dense groups of labels may appear as zoomable crops. Recognition can miss text, mix columns or misread numbers. Check the page image for exact wording, diagrams and tables. Even a page with no recognised text remains available.
@@ -49,7 +53,7 @@ x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}.
 \]
 ```
 
-Use `$…$` or `\(…\)` for inline math and `$$…$$` or `\[…\]` for display math. Swipe across a wide equation to see the rest. The reader supports common fractions, scripts, radicals, sums, integrals, matrices and aligned expressions. Code spans and code blocks stay literal. Unsupported expressions can fall back to their source. Folio does not run a TeX engine or execute page scripts.
+Use `$…$` or `\(…\)` for inline math and `$$…$$` or `\[…\]` for display math. Swipe across a wide equation to see the rest. The reader supports common fractions, scripts, radicals, sums, integrals, matrices and aligned expressions. In Markdown, use a `math`, `latex` or `tex` fence for an equation. Folio also recognises some groups of function definitions in unlabelled or plain text fences. Inline code and fences labelled with programming languages stay literal. Unsupported expressions can fall back to their source. Folio does not run a TeX engine or execute page scripts.
 
 The [iPhone renderer](App/MathText.swift) uses [SwiftMath 1.8.0](https://github.com/mgriebling/SwiftMath/tree/1.8.0) under its [MIT licence](App/SwiftMathLicense.txt). Xcode downloads the pinned package on first build. The fonts ship with the app and equation rendering works offline.
 

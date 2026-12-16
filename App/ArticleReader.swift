@@ -17,13 +17,14 @@ struct ArticleReader: View {
     @State private var pages: [Figure] = []
     @State private var post: URL?
     @State private var original: Figure?
-    @State private var currentPage = 0
+    @State private var pictures: [Int: [Figure]] = [:]
+    @State private var pageAt: [Int: Int] = [:]
     @State private var legacy = false
     @State private var gallery = false
     @State private var selected: Figure?
     @State private var fetching = false
     @State private var refreshIssue: String?
-    @State private var fraction = 0.0
+    @State private var progress = ReaderProgress()
     @State private var ready = false
     @State private var appearance = false
     @State private var failed = false
@@ -36,16 +37,13 @@ struct ArticleReader: View {
         theme == 1 ? Color(red: 0.96, green: 0.90, blue: 0.78) : .surface(dark)
     }
     private var marks: [Mark] { library.paper(paper.id)?.marks ?? [] }
-    private var percent: String { fraction.formatted(.percent.precision(.fractionLength(0))) }
-    private var remaining: Int { max(1, Int(ceil(Double(paper.minutes ?? 1) * (1 - fraction)))) }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel(paper.document == nil ? "Library" : "Documents")
                 Text(source?.host ?? paper.byline).font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
                 if !pages.isEmpty {
-                    Button { original = pages[currentPage] } label: { icon("doc.viewfinder") }
+                    Button { original = pages[progress.page] } label: { icon("doc.viewfinder") }
                         .accessibilityLabel("Show original pages")
                 }
                 Menu {
@@ -60,6 +58,11 @@ struct ArticleReader: View {
                         PageShare(file: library.file(paper), title: paper.title)
                     } else {
                         ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
+                    }
+                    if paper.document != nil {
+                        Button { save(); library.refreshDocument(paper.id) } label: {
+                            Label("Refresh formatting", systemImage: "arrow.clockwise")
+                        }
                     }
                     Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                     Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
@@ -78,7 +81,7 @@ struct ArticleReader: View {
             } else {
                 readingSurface
             }
-            ProgressView(value: fraction).tint(ink)
+            ReaderBar(progress: progress).tint(ink)
             HStack {
                 Menu {
                     Button("Beginning") { jump = -1 }
@@ -94,8 +97,7 @@ struct ArticleReader: View {
                     }
                 } label: { icon("list.bullet") }.accessibilityLabel("Sections and highlights")
                 Spacer()
-                Text(fraction >= 0.999 ? (source == nil ? "End of document" : "End of article") : "\(percent) · \(remaining) min left")
-                    .font(.subheadline.weight(.medium)).monospacedDigit()
+                ReaderEstimate(progress: progress, minutes: paper.minutes ?? 1, article: source != nil)
                 Spacer()
                 Button { appearance = true } label: { icon("textformat.size") }.accessibilityLabel("Appearance")
             }.padding(.horizontal, 14)
@@ -120,10 +122,11 @@ struct ArticleReader: View {
             guard blocks.isEmpty else { return }
             let path = library.file(paper)
             do {
-                fraction = paper.position.textFraction ?? 0
+                progress.fraction = paper.position.textFraction ?? 0
                 if paper.document == .folioscan {
                     let book = try await Task.detached(priority: .userInitiated) { try ImageDocument.load(path) }.value
                     pages = book.pages
+                    for i in pages.indices { pageAt[pages[i].anchor] = i }
                     figures = book.details
                     post = book.post
                     blocks = book.blocks.map(ImageDocument.structured)
@@ -142,13 +145,14 @@ struct ArticleReader: View {
                     legacy = article.figures == nil || article.imagesRemoved == true
                     blocks = article.blocks
                 }
+                pictures = Dictionary(grouping: figures, by: \.anchor)
             } catch { failed = true }
         }
         .onChange(of: phase) { _, state in if state != .active { save() } }
         .onDisappear { save() }
         .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false; gallery = false; selected = nil; original = nil }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            if phase == .active { save() }
+            if phase == .active && !library.busy && progress.shouldSave { save() }
         }
         .sheet(isPresented: $appearance) {
             ScrollView { VStack(alignment: .leading, spacing: 20) {
@@ -210,7 +214,7 @@ struct ArticleReader: View {
                             }.font(.subheadline)
                         }
                         ForEach(0...blocks.count, id: \.self) { i in
-                            let pictures = figures.filter { $0.anchor == i }
+                            let pictures = self.pictures[i] ?? []
                             let visible = i < blocks.count && (blocks[i].kind != .caption || (pages.isEmpty && showCaptions))
                             if visible || ((showFigures || !pages.isEmpty) && !pictures.isEmpty) {
                                 VStack(alignment: .leading, spacing: 12) {
@@ -219,7 +223,7 @@ struct ArticleReader: View {
                                             InlineFigure(figure: figure, selection: $selected)
                                         }
                                     }
-                                    if let page = pages.firstIndex(where: { $0.anchor == i }) {
+                                    if let page = pageAt[i] {
                                         Button { original = pages[page] } label: {
                                             HStack {
                                                 Label(pages[page].caption, systemImage: "doc.viewfinder")
@@ -229,9 +233,9 @@ struct ArticleReader: View {
                                             }.font(.subheadline.weight(.medium)).padding(12)
                                                 .background(.secondary.opacity(0.09), in: .rect(cornerRadius: 10))
                                         }
-                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { y in
-                                            if y <= 60 { currentPage = max(page, currentPage) }
-                                            else if currentPage == page { currentPage = max(0, page - 1) }
+                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY <= 60 } action: { passed in
+                                            if passed { progress.page = max(page, progress.page) }
+                                            else if progress.page == page { progress.page = max(0, page - 1) }
                                         }
                                     } else if visible { paragraph(i) }
                                 }.id(i)
@@ -245,15 +249,15 @@ struct ArticleReader: View {
                         let distance = max(1, frame.size.height - viewport.size.height)
                         return min(1, max(0, -frame.frame(in: .scrollView).minY / distance))
                     } action: { value in
-                        if ready && value.isFinite { fraction = value }
+                        if ready && value.isFinite { progress.record(value) }
                     }.id("ArticleBody")
                 }.task {
                     await Task.yield()
                     ready = true
                     if paper.position.textFraction == nil && paper.position.index > 0 {
                         proxy.scrollTo(paper.position.index, anchor: .top)
-                    } else if fraction > 0 {
-                        proxy.scrollTo("ArticleBody", anchor: UnitPoint(x: 0.5, y: fraction))
+                    } else if progress.fraction > 0 {
+                        proxy.scrollTo("ArticleBody", anchor: UnitPoint(x: 0.5, y: progress.fraction))
                     }
                 }.onChange(of: jump) { _, target in
                     if let target { proxy.scrollTo(target, anchor: .top); jump = nil }
@@ -270,6 +274,7 @@ struct ArticleReader: View {
             do {
                 let result = try await Intake.remote(PaperLink(source.absoluteString)).prepare()
                 let saved = try library.addFigures(result, to: paper)
+                pictures = Dictionary(grouping: saved, by: \.anchor)
                 figures = saved
                 legacy = false
                 showFigures = true
@@ -279,7 +284,7 @@ struct ArticleReader: View {
 
     private func paragraph(_ i: Int) -> some View {
         let block = blocks[i]
-        let marked = marks.contains { $0.index == i }
+        let marked = marks.contains { $0.index == i && $0.text == block.text }
         let heading = block.kind == .heading
         let caption = block.kind == .caption
         let code = block.kind == .code
@@ -308,7 +313,7 @@ struct ArticleReader: View {
         .contextMenu {
             Button {
                 library.update(paper.id) { item in
-                    if marked { item.marks.removeAll { $0.index == i } }
+                    if marked { item.marks.removeAll { $0.index == i && $0.text == block.text } }
                     else { item.marks.insert(Mark(text: block.text, index: i, rects: []), at: 0) }
                 }
             } label: { Label(marked ? "Remove highlight" : "Highlight paragraph", systemImage: "highlighter") }
@@ -319,7 +324,10 @@ struct ArticleReader: View {
         Image(systemName: name).font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
     }
     private func save() {
-        guard ready, library.paper(paper.id)?.position.textFraction != fraction else { return }
+        let fraction = progress.fraction
+        guard ready, let current = library.paper(paper.id), current.layoutID == paper.layoutID,
+              current.position.textFraction != fraction else { return }
+        progress.saved = .now
         library.commit { $0.save(paper.id, Position(textFraction: fraction), text: true) }
     }
     private func finish() {
@@ -340,5 +348,42 @@ extension Article.Block {
             }
         }
         return result
+    }
+}
+
+// Geometry changes at scroll speed. Only the small footer views observe it.
+// Keep the full layout stable so fractional restores work for variable-height rows.
+@Observable private final class ReaderProgress {
+    var fraction = 0.0
+    var page = 0
+    var saved = ContinuousClock.now
+    private var moved = ContinuousClock.now
+
+    func record(_ value: Double) {
+        fraction = value > 0 ? value : 0
+        moved = .now
+    }
+
+    var shouldSave: Bool {
+        moved.duration(to: .now) > .milliseconds(400) || saved.duration(to: .now) > .seconds(10)
+    }
+}
+
+private struct ReaderBar: View {
+    let progress: ReaderProgress
+    var body: some View { ProgressView(value: progress.fraction) }
+}
+
+private struct ReaderEstimate: View {
+    let progress: ReaderProgress
+    let minutes: Int
+    let article: Bool
+
+    var body: some View {
+        let fraction = progress.fraction
+        let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
+        let remaining = max(1, Int(ceil(Double(minutes) * (1 - fraction))))
+        Text(fraction >= 0.999 ? (article ? "End of article" : "End of document") : "\(percent) · \(remaining) min left")
+            .font(.subheadline.weight(.medium)).monospacedDigit()
     }
 }

@@ -55,16 +55,18 @@ struct MathText: View {
     let value: AttributedString
     let size: CGFloat
     let literal: Bool
+    let formula: MathSource.Formula?
 
-    init(_ value: AttributedString, size: CGFloat, literal: Bool = false) {
+    init(_ value: AttributedString, size: CGFloat, literal: Bool = false, formula: MathSource.Formula? = nil) {
         self.value = value
         self.size = size
         self.literal = literal
+        self.formula = formula
     }
 
     var body: some View {
         #if os(iOS)
-        if literal || !value.characters.contains(where: { $0 == "$" || $0 == "\\" }) {
+        if literal || (formula == nil && !value.characters.contains(where: { $0 == "$" || $0 == "\\" || MathSource.hasScript($0) })) {
             Text(value)
         } else {
             let rows = layout()
@@ -105,7 +107,8 @@ struct MathText: View {
             line = Text("")
             filled = false
         }
-        for part in MathSource.parts(value) {
+        let parts: [MathSource.Part] = formula.map { [.equation($0)] } ?? MathSource.parts(value)
+        for part in parts {
             switch part {
             case .prose(let span):
                 line = Text("\(line)\(Text(span))")

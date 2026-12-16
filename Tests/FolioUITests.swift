@@ -35,6 +35,25 @@ final class FolioUITests: XCTestCase {
         XCTAssertLessThan(wide.frame.minX, start)
     }
 
+    @MainActor func testDefinitionRefresh() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launchEnvironment["FOLIO_UI_MATH"] = "3"
+        app.launch()
+        let equations = app.descendants(matching: .any).matching(identifier: "Display equation")
+        XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 35))
+        XCTAssertTrue(app.staticTexts["with k = i + j"].exists)
+        app.buttons["Reading options"].tap()
+        app.buttons["Refresh formatting"].tap()
+        let refreshed = app.descendants(matching: .any)["formattingConfirmation"]
+        XCTAssertTrue(refreshed.exists || refreshed.waitForExistence(timeout: 6))
+        XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 8))
+        let sample = XCTAttachment(screenshot: app.screenshot())
+        sample.lifetime = .keepAlways
+        add(sample)
+    }
+
     @MainActor func testImageDocument() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -59,6 +78,13 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Options for Chapters revised"].waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
+        let renamed = app.buttons["Options for Chapters revised"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 15))
+        renamed.tap()
+        let refresh = app.buttons["Refresh formatting"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        refresh.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["formattingConfirmation"].waitForExistence(timeout: 50))
         let document = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH %@", "Chapters revised", "Options for")).firstMatch
         XCTAssertTrue(document.waitForExistence(timeout: 20))
         document.tap()
@@ -130,8 +156,11 @@ final class FolioUITests: XCTestCase {
         XCTAssertNotEqual(focus.value as? String, oldValue)
         focus.tap()
         XCTAssertEqual(focus.value as? String, oldValue)
-        app.staticTexts["Reading style"].swipeDown()
-        XCTAssertTrue(app.buttons["Library"].waitForExistence(timeout: 5))
+        let styleTitle = app.staticTexts["Reading style"]
+        let grab = styleTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grab.press(forDuration: 0.15, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        XCTAssertTrue(styleTitle.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Library"].wait(for: \.isHittable, toEqual: true, timeout: 8))
         app.buttons["Library"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         app.terminate()

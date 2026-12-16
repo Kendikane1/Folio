@@ -11,6 +11,8 @@ struct DocumentText {
         var marker = ""
         var depth = 0
         var divider = false
+        var fenceLanguage: String?
+        var equations: [MathSource.EquationLine] = []
         var table: [[AttributedString]] = []
     }
     var blocks: [Article.Block] = []
@@ -71,7 +73,11 @@ struct DocumentText {
         guard !text.isEmpty else { return }
         guard blocks.count < 2500 else { throw DocumentIssue.complex }
         blocks.append(.init(kind: kind, text: text, links: []))
-        styles.append(style)
+        var presentation = style
+        if kind == .code, let language = style.fenceLanguage {
+            presentation.equations = MathSource.fence(text, language: language)
+        }
+        styles.append(presentation)
     }
 
     private mutating func markdown(_ source: String) throws {
@@ -97,7 +103,7 @@ struct DocumentText {
                 for intent in path {
                     switch intent.kind {
                     case .header(let level): kind = .heading; style.level = level
-                    case .codeBlock: kind = .code
+                    case .codeBlock(let language): kind = .code; style.fenceLanguage = language ?? ""
                     case .blockQuote: if kind == .paragraph { kind = .quote }
                     case .thematicBreak: style.divider = true
                     case .listItem(let number):

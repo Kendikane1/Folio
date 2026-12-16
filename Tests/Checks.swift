@@ -62,6 +62,18 @@ struct Checks {
                            "Decode page \(index+1), \(words) recognised words")
             }
             print("Detail crops", book.details.count, "saved bytes", try Data(contentsOf: saved.file(item)).count)
+            for _ in 0..<3 {
+                saved.reader = nil
+                let start = ContinuousClock.now
+                let issue = await send(NSItemProvider(item: url as NSURL, typeIdentifier: UTType.url.identifier))
+                saved.receive(documents: true)
+                while saved.busy { try await Task.sleep(for: .milliseconds(10)) }
+                let elapsed = start.duration(to: .now)
+                try expect(issue == nil && saved.error == nil && saved.reader?.id == item.id &&
+                           saved.pendingDocuments == 0 && saved.shelf.documents.count == 1,
+                           "Repeat share reopens the same document")
+                print("Repeat share to reader selection", elapsed)
+            }
             print("\(checks) checks passed")
             return
         }
@@ -524,6 +536,10 @@ struct Checks {
         docs.renameDocument(handoffItem.id, title: "  Release handoff  ")
         docs.renameDocument(handoffItem.id, title: "  ")
         docs.renameDocument(reference.id, title: "Ignored")
+        docs.refreshDocument(handoffItem.id)
+        while docs.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(docs.error == nil && docs.reader?.layoutID != nil && docs.reader?.id == handoffItem.id,
+                   "Refresh an open Markdown document in place")
         let relaunched = Library(folder: docsFolder, group: docsGroup)
         try expect(relaunched.paper(handoffItem.id)?.title == "Release handoff" &&
                    relaunched.paper(reference.id)?.title == reference.title, "Rename documents only and ignore blank titles")
@@ -621,9 +637,40 @@ struct Checks {
         try expect(try PDFDocument(data: PagePDF(file: paths).render())?.pageCount == 2, "Export both original pages as one PDF")
         let brokenSet = try? await ImageDocument.prepare(count: 2) { $0 == 0 ? fixtures[0] : Data([0]) }
         try expect(brokenSet == nil, "Reject partial imports when a page cannot be decoded")
+        let oldMark = Mark(text: copy.blocks[1].text, index: 1, rects: [])
+        let lost = Mark(text: "Earlier transcription", index: copy.pages[1].anchor + 1, rects: [])
+        again.update(scan.id) {
+            $0.title = "Study notes"
+            $0.marks = [oldMark, lost]
+            $0.position.textFraction = 0.37
+        }
+        again.refreshDocument(scan.id)
+        again.cancel()
+        while again.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(again.paper(scan.id)?.layoutID == nil && FileManager.default.fileExists(atPath: paths.path),
+                   "Cancel a refresh without replacing the saved copy")
+        again.refreshDocument(scan.id)
+        while again.busy { try await Task.sleep(for: .milliseconds(10)) }
+        guard let renewed = again.paper(scan.id) else { throw ImportIssue.storage }
+        let replacement = again.file(renewed)
+        let rebuilt = try ImageDocument.load(replacement)
+        try expect(renewed.layoutID != nil && renewed.hash == scan.hash && renewed.title == "Study notes" &&
+                   renewed.position.textFraction == 0.37 && renewed.marks.first == oldMark &&
+                   renewed.marks.last?.text == lost.text && renewed.marks.last?.index == rebuilt.pages[1].anchor,
+                   "Keep identity, title, progress and quotes across image recognition")
+        try expect(rebuilt.pages.map(\.image) == copy.pages.map(\.image) &&
+                   !FileManager.default.fileExists(atPath: paths.path), "Reuse original saved image bytes and retire the old layout")
+        let postCopy = try await ImageDocument.prepare(count: 1, post: post.url) { _ in fixtures[0] }
+        let offlinePost = try again.store(postCopy)
+        again.update(offlinePost.id) { $0.postID = nil }
+        again.archive(offlinePost.id)
+        again.add(.markdown("https://twitter.com/reader/status/123/photo/1"))
+        while again.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(again.reader?.id == offlinePost.id && again.paper(offlinePost.id)?.archivedAt == nil,
+                   "Recognise a legacy post offline and restore the same archived copy")
         again.archive(scan.id)
         again.expireArchive(now: Date().addingTimeInterval(15 * 86_400))
-        try expect(!FileManager.default.fileExists(atPath: paths.path), "Expire image pages and transcript together")
+        try expect(!FileManager.default.fileExists(atPath: replacement.path), "Expire image pages and transcript together")
         func equations(_ value: AttributedString) -> [MathSource.Formula] {
             MathSource.parts(value).compactMap { if case .equation(let item) = $0 { return item }; return nil }
         }
@@ -664,6 +711,40 @@ struct Checks {
         try expect(equations(AttributedString(#"\frac{1}{1+x^2}"#)).first?.display == true &&
                    equations(AttributedString(#"The path is \folder\file"#)).isEmpty,
                    "Recognise a standalone fraction without interpreting ordinary backslashes")
+        let definitions = """
+        f_A(i) = RMS(x_i) − b_i
+        S[i,k] = f_A(i) + f_B(k)    with k = i + 1
+        Ψ₁ = mean of group one − mean of group two
+        """
+        let fences = try DocumentText(Data("""
+        ~~~
+        \(definitions)
+        ~~~
+
+        ~~~python
+        \(definitions)
+        ~~~
+
+        ~~~math
+        \\frac{a_i}{b_i}
+        ~~~
+        """.utf8), format: .md)
+        let eqRows = fences.styles[0].equations
+        try expect(eqRows.count == 3 && eqRows[0].formula.latex.contains(#"\mathrm{RMS}"#) &&
+                   eqRows[1].note == "with k = i + 1" && eqRows[2].formula.latex.contains(#"\Psi _{1}"#) &&
+                   !eqRows[2].formula.display && fences.blocks[0].text.contains(definitions),
+                   "Typeset grouped definitions and keep conditions, prose and original text")
+        try expect(fences.styles[1].equations.isEmpty && fences.styles[2].equations.first?.formula.latex == #"\frac{a_i}{b_i}"# &&
+                   MathSource.fence("x = 1\ny = 2", language: nil).isEmpty &&
+                   MathSource.fence("x_i = x[j]\nreturn x_i", language: nil).isEmpty,
+                   "Respect code languages, ambiguous assignments and explicit math fences")
+        try expect(equations(AttributedString("Compare xⱼ to y₁₂.")).map(\.latex) == ["x_{j}", "y_{12}"],
+                   "Typeset Unicode subscripts in prose")
+        let formulaBox = CGRect(x: 0.2, y: 0.3, width: 0.5, height: 0.2)
+        let bounds = ImageDocument.detailBounds(formulaBox, in: [
+            .init("Body", CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.09))
+        ], padding: 0.03)
+        try expect(bounds.minY > 0.29 && bounds.contains(formulaBox), "Keep adjacent body text out of a formula crop")
         let annotated = #"""
         <html><body><p>One <span class="katex"><math><semantics><mi>duplicate</mi>
         <annotation encoding="application/x-tex">x^2</annotation></semantics></math>

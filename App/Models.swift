@@ -30,6 +30,8 @@ struct Paper: Codable, Identifiable, Equatable {
     var source: URL?
     var document: DocumentFormat?
     var minutes: Int?
+    var postID: String?
+    var layoutID: UUID?
     var collections: [String]?
     var archivedAt: Date?
     var removalDate: Date? { archivedAt?.addingTimeInterval(14 * 24 * 60 * 60) }
@@ -68,7 +70,10 @@ struct Archive {
     var index: URL { folder.appendingPathComponent("library.json") }
     func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".pdf") }
     func file(_ paper: Paper) -> URL {
-        if let format = paper.document { return folder.appendingPathComponent(paper.id.uuidString + "." + format.rawValue) }
+        if let format = paper.document {
+            let key = format == .folioscan ? paper.layoutID ?? paper.id : paper.id
+            return folder.appendingPathComponent(key.uuidString + "." + format.rawValue)
+        }
         return paper.isArticle ? folder.appendingPathComponent(paper.id.uuidString + ".article") : url(paper.id)
     }
     func load() throws -> Shelf {

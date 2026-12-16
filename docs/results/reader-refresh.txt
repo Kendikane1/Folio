@@ -1,0 +1,50 @@
+Offline excerpts
+PASS  Refresh an open Markdown document in place
+PASS  Cancel a refresh without replacing the saved copy
+PASS  Keep identity, title, progress and quotes across image recognition
+PASS  Reuse original saved image bytes and retire the old layout
+PASS  Recognise a legacy post offline and restore the same archived copy
+PASS  Typeset grouped definitions and keep conditions, prose and original text
+PASS  Respect code languages, ambiguous assignments and explicit math fences
+PASS  Typeset Unicode subscripts in prose
+PASS  Keep adjacent body text out of a formula crop
+156 checks passed
+
+Live sources excerpt
+PASS  Live arXiv PDF + metadata
+PASS  Remote matches offline
+172 checks passed
+
+Scroll probe, seconds and points
+baseline 1 updates 20200 total 5.67051241666195 p95 0.07114808334154077 finalY 4000.0 height 27337.333333333332
+baseline 2 updates 20200 total 4.820134291687282 p95 0.05347024998627603 finalY 4000.0 height 27337.333333333332
+baseline 3 updates 20200 total 5.279108583345078 p95 0.07199000002583489 finalY 4000.0 height 27337.333333333332
+improved 1 updates 0 total 1.815268250007648 p95 0.018400125001790002 finalY 4000.0 height 27337.333333333332
+improved 2 updates 0 total 1.8204025000159163 p95 0.01840558333788067 finalY 4000.0 height 27337.333333333332
+improved 3 updates 0 total 1.7991961250081658 p95 0.018406999995931983 finalY 4000.0 height 27337.333333333332
+
+Repeat shares, baseline
+Repeat share to reader selection 16.974044166000002 seconds
+Repeat share to reader selection 19.46602 seconds
+Repeat share to reader selection 16.02385325 seconds
+
+Photo post and repeat shares, updated
+PASS  Route shared post URL to Documents
+PASS  Open one saved document and clear its pending share
+PASS  Reopen 8 pages with the canonical source
+PASS  Decode page 1, 407 recognised words
+PASS  Decode page 2, 460 recognised words
+PASS  Decode page 3, 399 recognised words
+PASS  Decode page 4, 400 recognised words
+PASS  Decode page 5, 344 recognised words
+PASS  Decode page 6, 346 recognised words
+PASS  Decode page 7, 523 recognised words
+PASS  Decode page 8, 410 recognised words
+Detail crops 40 saved bytes 2988377
+PASS  Repeat share reopens the same document
+Repeat share to reader selection 0.040587208 seconds
+PASS  Repeat share reopens the same document
+Repeat share to reader selection 0.015217709 seconds
+PASS  Repeat share reopens the same document
+Repeat share to reader selection 0.015462 seconds
+14 checks passed
