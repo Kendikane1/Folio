@@ -36,6 +36,7 @@ struct DocumentText {
     }
 
     init(_ data: Data, format: DocumentFormat) throws {
+        guard format != .folioscan else { throw DocumentIssue.type }
         guard data.count <= Self.limit else { throw DocumentIssue.size }
         guard var source = String(data: data, encoding: .utf8), !source.contains("\0") else { throw DocumentIssue.encoding }
         if source.first == "\u{feff}" { source.removeFirst() }

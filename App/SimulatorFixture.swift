@@ -25,6 +25,34 @@ extension Library {
                 _ = try db.store(result)
             } catch { db.error = error.localizedDescription }
         }
+        if ProcessInfo.processInfo.environment["FOLIO_UI_PAGES"] == "1" {
+            db.showingDocuments = true
+            if db.shelf.documents.isEmpty {
+                let images = ["Sample chapter", "Second chapter"].map { title in
+                    UIGraphicsImageRenderer(size: CGSize(width: 360, height: 480)).image { context in
+                        UIColor.white.setFill()
+                        context.fill(CGRect(x: 0, y: 0, width: 360, height: 480))
+                        (title as NSString).draw(at: CGPoint(x: 20, y: 60),
+                            withAttributes: [.font: UIFont.systemFont(ofSize: 26), .foregroundColor: UIColor.black])
+                    }.pngData()
+                }
+                db.busy = true
+                Task {
+                    defer { db.busy = false }
+                    do {
+                        let result = try await ImageDocument.prepare(count: 2, title: "Chapters") { index in
+                            guard let data = images[index] else { throw PageIssue.unreadable }
+                            return data
+                        }
+                        _ = try db.store(result)
+                    } catch { db.error = error.localizedDescription }
+                }
+            }
+        }
+        if let link = ProcessInfo.processInfo.environment["FOLIO_UI_POST"], PhotoPost(link) != nil {
+            db.showingDocuments = true
+            db.add(.markdown(link))
+        }
         return db
     }
 }

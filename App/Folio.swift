@@ -45,7 +45,7 @@ struct Root: View {
                 Color.black.opacity(0.2).ignoresSafeArea()
                 VStack(spacing: 18) {
                     ProgressView()
-                    Text("Saving to Folio…").font(.headline)
+                    Text(library.pageProgress ?? "Saving to Folio…").font(.headline)
                     Button("Cancel") { library.cancel() }
                 }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
             }

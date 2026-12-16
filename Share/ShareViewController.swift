@@ -42,10 +42,10 @@ final class ShareViewController: UIViewController {
             $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) &&
                 !$0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         }
-        Receiver.accept(providers, root: root) { [weak self] error in self?.finish(error) }
+        Receiver.accept(providers, root: root, document: { [weak self] in self?.document = true }) { [weak self] error in self?.finish(error) }
     }
     private func finish(_ error: Error?) {
-        let message = document ? "Open Folio → … → Documents to import this file." : "Saved to your inbox. Open Folio to import it."
+        let message = document ? "Open Folio → … → Documents and tap Import shared documents." : "Saved to your inbox. Open Folio to import it."
         status.text = error?.localizedDescription ?? message
         close.isHidden = false
         if error == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.done() } }

@@ -1,6 +1,44 @@
 import XCTest
 
 final class FolioUITests: XCTestCase {
+    @MainActor func testImageDocument() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launchEnvironment["FOLIO_UI_PAGES"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let options = app.buttons["Options for Chapters"]
+        XCTAssertTrue(options.waitForExistence(timeout: 65))
+        XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        options.tap()
+        let rename = app.buttons["Rename"]
+        if !rename.waitForExistence(timeout: 4), options.isHittable { options.tap() }
+        XCTAssertTrue(rename.waitForExistence(timeout: 8))
+        rename.tap()
+        let title = app.alerts.textFields.firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        title.typeText(" revised")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Options for Chapters revised"].waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        let document = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH %@", "Chapters revised", "Options for")).firstMatch
+        XCTAssertTrue(document.waitForExistence(timeout: 20))
+        document.tap()
+        let original = app.buttons["Show original pages"]
+        XCTAssertTrue(original.waitForExistence(timeout: 12))
+        original.tap()
+        let next = app.buttons["Next page"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
+        app.buttons["Reading"].tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
+    }
+
     @MainActor func testDocumentPicker() {
         continueAfterFailure = false
         let app = XCUIApplication()

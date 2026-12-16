@@ -196,7 +196,7 @@ private struct FigureViewer: View {
                 Spacer()
                 if let link = figure.link {
                     Link("Open original ↗", destination: link)
-                } else {
+                } else if pdf != nil {
                     Button("View PDF · p. \(figure.anchor + 1)") { dismiss(); original(figure) }
                 }
             }.font(.subheadline.weight(.medium)).padding(.horizontal, 14)
@@ -232,7 +232,7 @@ private struct FigureViewer: View {
 }
 
 #if os(iOS)
-private struct ZoomCanvas: UIViewRepresentable {
+struct ZoomCanvas: UIViewRepresentable {
     let image: CGImage
     let close: () -> Void
     func makeUIView(context: Context) -> Canvas { Canvas(image: image, close: close) }

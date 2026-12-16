@@ -3,8 +3,14 @@ import UniformTypeIdentifiers
 
 enum Receiver {
     @MainActor
-    static func accept(_ providers: [NSItemProvider], root: URL, finish: @escaping @MainActor (Error?) -> Void) {
-        if let file = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
+    static func accept(_ providers: [NSItemProvider], root: URL, document: @escaping @MainActor () -> Void = {}, finish: @escaping @MainActor (Error?) -> Void) {
+        if !providers.isEmpty && providers.allSatisfy({ $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+            document()
+            Task {
+                do { try await stagePages(providers, root: root); finish(nil) }
+                catch { finish(error) }
+            }
+        } else if let file = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
             file.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
                 do {
                     guard let url else { throw error ?? ImportIssue.invalidPDF }
@@ -28,6 +34,12 @@ enum Receiver {
                     } else if url.isFileURL { try Self.stagePDF(url, root: root) }
                     else {
                         let paper = try PaperLink(url.absoluteString)
+                        if let post = PhotoPost(paper.pdf.absoluteString) {
+                            let path = try Bridge.inbox(root).appendingPathComponent(UUID().uuidString + ".post")
+                            try Data(post.url.absoluteString.utf8).write(to: path, options: .atomic)
+                            Task { @MainActor in document(); finish(nil) }
+                            return
+                        }
                         try Transfer.stage(Data(paper.pdf.absoluteString.utf8), file: false, in: root)
                     }
                     Task { @MainActor in finish(nil) }
@@ -35,6 +47,37 @@ enum Receiver {
             }
         } else { finish(ImportIssue.invalidLink) }
     }
+    // Copy each provider's temporary file before its callback returns.
+    // Publish the complete ordered set with a single rename.
+    private static func stagePages(_ providers: [NSItemProvider], root: URL) async throws {
+        guard providers.count <= PageIssue.maxPages else { throw PageIssue.limit }
+        let parent = try Bridge.inbox(root)
+        let id = UUID().uuidString
+        let working = parent.appendingPathComponent("." + id)
+        try FileManager.default.createDirectory(at: working, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: working) }
+        var total = 0
+        for (i, provider) in providers.enumerated() {
+            let target = working.appendingPathComponent(String(format: "%03d", i))
+            let remaining = Transfer.maxBytes - total
+            let bytes: Int = try await withCheckedThrowingContinuation { done in
+                provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
+                    do {
+                        guard let url else { throw error ?? PageIssue.unreadable }
+                        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+                        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
+                              size > 0 else { throw PageIssue.unreadable }
+                        guard size <= min(PageIssue.maxFile, remaining) else { throw PageIssue.limit }
+                        try FileManager.default.copyItem(at: url, to: target)
+                        done.resume(returning: size)
+                    } catch { done.resume(throwing: error) }
+                }
+            }
+            total += bytes
+        }
+        try FileManager.default.moveItem(at: working, to: parent.appendingPathComponent(id + ".photos"))
+    }
+
     private static func stagePDF(_ url: URL, root: URL) throws {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }

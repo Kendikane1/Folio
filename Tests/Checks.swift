@@ -35,6 +35,36 @@ struct Checks {
                 Receiver.accept([provider], root: group) { continuation.resume(returning: $0) }
             }
         }
+        if let flag = CommandLine.arguments.firstIndex(of: "--photo-post") {
+            let args = CommandLine.arguments
+            guard args.count == flag + 3, let url = URL(string: args[flag + 1]),
+                  let count = Int(args[flag + 2]), PhotoPost(url.absoluteString) != nil else { throw ImportIssue.invalidLink }
+            let db = Library(folder: local, group: group)
+            let error = await send(NSItemProvider(item: url as NSURL, typeIdentifier: UTType.url.identifier))
+            db.refreshInbox()
+            try expect(error == nil && db.pendingDocuments == 1 && db.pending == 0, "Route shared post URL to Documents")
+            db.showingDocuments = true
+            db.receive(documents: true)
+            while db.busy { try await Task.sleep(nanoseconds: 100_000_000) }
+            if let error = db.error { print(error) }
+            let saved = Library(folder: local, group: group)
+            guard let item = saved.shelf.documents.first else { throw PageIssue.unavailable }
+            try expect(saved.shelf.active.isEmpty && saved.shelf.documents.count == 1 && db.pendingDocuments == 0 &&
+                       db.reader?.id == item.id, "Open one saved document and clear its pending share")
+            let book = try ImageDocument.load(saved.file(item))
+            try expect(book.pages.count == count && book.post == PhotoPost(url.absoluteString)?.url, "Reopen \(count) pages with the canonical source")
+            for (index, page) in book.pages.enumerated() {
+                let end = index + 1 < count ? book.pages[index+1].anchor : book.blocks.count
+                let body = book.blocks[page.anchor+1..<end].filter { $0.kind == .paragraph }
+                let words = body.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+                try expect(page.bitmap(nil, pixels: 900) != nil && book.blocks[page.anchor].text == "Page \(index+1)" &&
+                           words > 0 && body.first?.text.hasPrefix("No text recognised.") == false,
+                           "Decode page \(index+1), \(words) recognised words")
+            }
+            print("Detail crops", book.details.count, "saved bytes", try Data(contentsOf: saved.file(item)).count)
+            print("\(checks) checks passed")
+            return
+        }
         let shareInfo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Share/Info.plist")
         let shareSettings = try PropertyListSerialization.propertyList(from: Data(contentsOf: shareInfo), format: nil) as? NSDictionary
@@ -50,7 +80,9 @@ struct Checks {
             ([["net.daringfireball.markdown", "public.file-url"]], true),
             ([["public.plain-text", "public.file-url"]], true),
             ([["public.plain-text"]], false),
-            ([["public.jpeg", "public.file-url"]], false),
+            ([["public.jpeg", "public.file-url"]], true),
+            ([["public.png"], ["public.jpeg"]], true),
+            ([["public.png"], ["public.movie"]], false),
             ([["com.adobe.pdf"], ["com.adobe.pdf"]], false)
         ]
         for (types, accepted) in shareInputs {
@@ -489,7 +521,12 @@ struct Checks {
         docs.open(handoffItem.id)
         docs.commit { $0.save(handoffItem.id, Position(textFraction: 0.52), text: true) }
         docs.update(handoffItem.id) { $0.marks = [Mark(text: parsed.blocks[1].text, index: 1, rects: [])] }
+        docs.renameDocument(handoffItem.id, title: "  Release handoff  ")
+        docs.renameDocument(handoffItem.id, title: "  ")
+        docs.renameDocument(reference.id, title: "Ignored")
         let relaunched = Library(folder: docsFolder, group: docsGroup)
+        try expect(relaunched.paper(handoffItem.id)?.title == "Release handoff" &&
+                   relaunched.paper(reference.id)?.title == reference.title, "Rename documents only and ignore blank titles")
         try expect(relaunched.shelf.documents.first?.marks.first?.index == 1 &&
                    relaunched.shelf.documents.first?.position.textFraction == 0.52 &&
                    (try Data(contentsOf: relaunched.file(handoffItem))) == original, "Reopen the offline document with progress and highlights")
@@ -536,6 +573,57 @@ struct Checks {
                    (try? DocumentText(Data("   ".utf8), format: .txt)) == nil &&
                    (try? DocumentText(Data(repeating: 65, count: 512_001), format: .md)) == nil,
                    "Reject binary, invalid UTF-8, empty and oversized text")
+        guard let post = PhotoPost("https://twitter.com/reader/status/123/photo/2?s=20") else { throw PageIssue.unavailable }
+        let one = #"{"expanded_url":"https://x.com/reader/status/123/photo/1","media_url_https":"https://pbs.twimg.com/media/A.jpg"}"#
+        let two = one.replacingOccurrences(of: "/1\"", with: "/2\"").replacingOccurrences(of: "A.jpg", with: "B.jpg")
+        let reply = one.replacingOccurrences(of: "123", with: "124").replacingOccurrences(of: "A.jpg", with: "C.jpg")
+        try expect(post.url.absoluteString == "https://x.com/reader/status/123" &&
+                   (try post.pages(in: two + reply + one + one)).map(\.lastPathComponent) == ["A.jpg", "B.jpg"],
+                   "Order photo links by page, remove repeats and exclude replies")
+        try expect((try? post.pages(in: two)) == nil &&
+                   (try? post.pages(in: one + two.replacingOccurrences(of: "pbs.twimg.com", with: "example.org"))) == nil &&
+                   (try? post.pages(in: "Sign in")) == nil, "Reject incomplete, untrusted and unavailable photo sets")
+        try expect(PhotoPost("https://x.com.example.org/reader/status/123") == nil &&
+                   PhotoPost("Notes\nhttps://x.com/reader/status/123") == nil, "Keep non-post input out of the photo importer")
+        let fixtures = try ["First chapter", "Second chapter"].map { text -> Data in
+            guard let ctx = CGContext(data: nil, width: 640, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { throw PageIssue.unreadable }
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 640, height: 800))
+            ctx.setFillColor(gray: 0, alpha: 1)
+            ctx.textPosition = CGPoint(x: 60, y: 500)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 48)])), ctx)
+            guard let image = ctx.makeImage(), let bytes = ArticleArt.encoded(image, png: true) else { throw PageIssue.unreadable }
+            return bytes
+        }
+        let providers = fixtures.map { bytes in
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+                done(bytes, nil)
+                return nil
+            }
+            return provider
+        }
+        let pageError: Error? = await withCheckedContinuation { done in
+            Receiver.accept(providers, root: group) { done.resume(returning: $0) }
+        }
+        again.refreshInbox()
+        try expect(pageError == nil && again.pendingDocuments == 1, "Stage two shared pictures as one document")
+        again.receive(documents: true)
+        while again.busy { try await Task.sleep(nanoseconds: 80_000_000) }
+        guard let scan = again.shelf.documents.first, scan.document == .folioscan else { throw PageIssue.unreadable }
+        let paths = again.file(scan)
+        let copy = try ImageDocument.load(paths)
+        try expect(copy.pages.count == 2 && copy.blocks[1].text.localizedCaseInsensitiveContains("First") &&
+                   copy.blocks[copy.pages[1].anchor+1].text.localizedCaseInsensitiveContains("Second"),
+                   "Read both image headings offline in share order")
+        try expect(try PDFDocument(data: PagePDF(file: paths).render())?.pageCount == 2, "Export both original pages as one PDF")
+        let brokenSet = try? await ImageDocument.prepare(count: 2) { $0 == 0 ? fixtures[0] : Data([0]) }
+        try expect(brokenSet == nil, "Reject partial imports when a page cannot be decoded")
+        again.archive(scan.id)
+        again.expireArchive(now: Date().addingTimeInterval(15 * 86_400))
+        try expect(!FileManager.default.fileExists(atPath: paths.path), "Expire image pages and transcript together")
         let broken = Archive(folder: local)
         try Data("invalid".utf8).write(to: broken.index)
         let safe = Library(folder: local, group: group)

@@ -1,0 +1,163 @@
+import Foundation
+import CryptoKit
+import ImageIO
+import Vision
+
+/// A single offline file keeps page images and stable highlight indices together.
+struct ImageDocument: Codable {
+    var pages: [Figure] = []
+    var blocks: [Article.Block] = []
+    var details: [Figure] = []
+    var post: URL?
+
+    static func load(_ file: URL) throws -> Self {
+        let value = try PropertyListDecoder().decode(Self.self, from: Data(contentsOf: file, options: .mappedIfSafe))
+        guard !value.pages.isEmpty, !value.blocks.isEmpty else { throw PageIssue.unreadable }
+        return value
+    }
+
+    typealias Progress = @MainActor (Int, Int) -> Void
+
+    static func prepare(count: Int, title: String? = nil, post: URL? = nil,
+                        progress: Progress = { _, _ in }, load: (Int) async throws -> Data) async throws -> (Paper, Data) {
+        guard (1...PageIssue.maxPages).contains(count) else { throw PageIssue.limit }
+        var book = ImageDocument(post: post)
+        var hash = SHA256()
+        var total = 0
+        var first: String?
+        for index in 0..<count {
+            try Task.checkCancellation()
+            await progress(index + 1, count)
+            let data = try await load(index)
+            total += data.count
+            guard data.count <= PageIssue.maxFile, total <= Transfer.maxBytes else { throw PageIssue.limit }
+            hash.update(data: Data(SHA256.hash(data: data)))
+            let (image, bytes) = try autoreleasepool {
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                      let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
+                      (1...32_768).contains(w), (1...32_768).contains(h), w * h <= 100_000_000,
+                      let image = ArticleArt.thumbnail(source, limit: 3000),
+                      let bytes = ArticleArt.encoded(image, png: false) else { throw PageIssue.unreadable }
+                return (image, bytes)
+            }
+            var paragraphs = await recognize(image)
+            try Task.checkCancellation()
+            let label = "Page \(index + 1)"
+            book.pages.append(Figure(anchor: book.blocks.count, caption: label, image: bytes))
+            book.blocks.append(.init(kind: .heading, text: label, links: []))
+            if index == 0 { first = paragraphs.first.map { String($0.text.prefix(90)) } }
+            // Keep the full layout in the image. Avoid repeating the title
+            // as a running header or reading page counters as prose.
+            let heading = (title ?? first ?? "").lowercased()
+            let author = post?.pathComponents[1].lowercased()
+            if paragraphs.count > 1 {
+                paragraphs.removeAll { item in
+                    let text = item.text.lowercased()
+                    if item.box.maxY > 0.8 && text == heading { return true }
+                    guard item.box.minY < 0.07 || item.box.maxY > 0.94 else { return false }
+                    let compact = text.replacingOccurrences(of: " ", with: "")
+                    return compact == "\(index + 1)/\(count)" || compact == author.map { "@" + $0 }
+                }
+            }
+            autoreleasepool { book.append(paragraphs, image: image) }
+            guard book.blocks.count <= 4000,
+                  book.pages.reduce(0, { $0 + ($1.image?.count ?? 0) }) <= 48_000_000 else { throw PageIssue.limit }
+        }
+        let words = book.blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+        let name = [title, first].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "Image document"
+        let credit = post.map { $0.pathComponents[1] == "i" ? "X" : "X · @" + $0.pathComponents[1] } ?? "Photos"
+        var paper = Paper(title: name, byline: "\(credit) · \(count) \(count == 1 ? "page" : "pages")",
+                          hash: "images:" + Data(hash.finalize()).base64EncodedString(), count: book.blocks.count)
+        paper.document = .folioscan
+        paper.minutes = max(1, (words + 219) / 220)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        return (paper, try encoder.encode(book))
+    }
+
+    struct Region {
+        let text: String
+        let box: CGRect
+        init(_ text: String, _ box: CGRect) {
+            self.text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            self.box = box
+        }
+    }
+
+    private static func recognize(_ image: CGImage) async -> [Region] {
+        if #available(iOS 26, macOS 26, *) {
+            let request = RecognizeDocumentsRequest()
+            if let results = try? await request.perform(on: image) {
+                let text = results.flatMap { $0.document.paragraphs }.map {
+                    Region($0.transcript, $0.boundingRegion.boundingBox.cgRect)
+                }.filter { !$0.text.isEmpty }
+                if !text.isEmpty { return text }
+            }
+        }
+        return autoreleasepool {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.automaticallyDetectsLanguage = true
+            try? VNImageRequestHandler(cgImage: image).perform([request])
+            return (request.results ?? []).compactMap { line in
+                line.topCandidates(1).first.map { Region($0.string, line.boundingBox) }
+            }
+        }
+    }
+
+    /// A chart or table can yield a jumble of disconnected labels. Keep a
+    /// zoomable crop for dense groups and retain the full page in every case.
+    private mutating func append(_ regions: [Region], image: CGImage) {
+        let start = blocks.count
+        var i = 0
+        while i < regions.count {
+            let row = regions[i]
+            i += 1
+            if row.text.count == 1, row.text.first?.isUppercase == true,
+               i < regions.count, regions[i].text.first?.isLowercase == true,
+               row.box.maxX <= regions[i].box.minX + 0.02, row.box.intersects(regions[i].box.insetBy(dx: -0.03, dy: 0)) {
+                blocks.append(.init(kind: .paragraph, text: row.text + regions[i].text, links: []))
+                i += 1
+                continue
+            }
+            var area = row.box
+            var end = i
+            if row.box.width < 0.31 && row.text.count < 55 {
+                while end < regions.count {
+                    let next = regions[end]
+                    guard next.box.width < 0.31, next.text.count < 55,
+                          area.insetBy(dx: -0.19, dy: -0.08).intersects(next.box),
+                          area.union(next.box).width < 0.55 else { break }
+                    area = area.union(next.box)
+                    end += 1
+                }
+            }
+            if end - i >= 3 && area.height > 0.035 && details.count < 80 {
+                let w = CGFloat(image.width), h = CGFloat(image.height)
+                let rect = CGRect(x: area.minX * w, y: (1 - area.maxY) * h, width: area.width * w, height: area.height * h)
+                    .insetBy(dx: -0.04 * w, dy: -0.025 * h).intersection(CGRect(x: 0, y: 0, width: w, height: h))
+                if let crop = image.cropping(to: rect), let bytes = ArticleArt.encoded(crop, png: false) {
+                    details.append(Figure(anchor: blocks.count, caption: "Page \(pages.count) detail", image: bytes))
+                    blocks.append(.init(kind: .caption, text: "Detail from page \(pages.count)", links: []))
+                    i = end
+                    continue
+                }
+            }
+            // Vision sometimes breaks a sentence around a drop cap.
+            if blocks.count > start, blocks.last?.kind == .paragraph,
+               row.text.first?.isLowercase == true, i >= 2, row.text.count > 35,
+               let last = blocks.last?.text.last, last.isLetter,
+               abs(regions[i - 2].box.midX - row.box.midX) < 0.12,
+               abs(regions[i - 2].box.minY - row.box.maxY) < 0.025 {
+                blocks[blocks.count - 1].text += " " + row.text
+            } else {
+                blocks.append(.init(kind: .paragraph, text: row.text, links: []))
+            }
+        }
+        if blocks.count == start {
+            blocks.append(.init(kind: .paragraph, text: "No text recognised. Tap the page to view the image.", links: []))
+        }
+    }
+}

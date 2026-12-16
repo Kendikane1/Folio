@@ -19,9 +19,23 @@ Go to **… → Documents** in the library. Try the [sample Markdown handoff](do
 - Plain text (`.txt`) keeps paragraph breaks. JSON, JSONL, YAML, YML and LOG files use monospaced text with their original indentation. Static HTML and HTM reports use text extraction. Scripts, external assets, interactive elements and complex layouts are omitted.
 - Use **AA** for type size and theme, hold a passage to highlight it, and use the list button to jump between headings and highlights. Folio remembers your position offline.
 
+To change the title, choose **… → Rename** beside a document. The filename, text, position and highlights stay intact. Papers and articles keep their imported titles.
+
 Documents have their own search and stay off the main shelf and widgets. They count toward **Storage** and can use the same 14-day **Archive**. Folio copies each file. Later edits in Files require a new import. Identical bytes with the same extension reopen the saved copy. Changed content creates another copy.
 
 Use UTF-8 files up to 512 KB. The reader limits documents to 2,500 blocks and Markdown tables to 500 rows including the header and 32 columns. Embedded images are not fetched. Relative links and local paths remain inactive. Use **Share original** to access the complete file.
+
+## Read a set of images
+
+Open **… → Documents**. A set of pages becomes one offline document.
+
+- **Photos** — tap the photo icon next to **+** and select images in reading order. The selection badges show the page numbers. You can also share a group of images from Photos using **Save to Folio**. In that case Folio uses the order supplied by the sharing app.
+- **X** — copy a public photo post link and tap **Paste**, or share its URL using **Save to Folio**. In Folio, tap **Documents → Import shared documents** for pending shares. Folio checks the public post for numbered photos and requests the images from X’s media host. It skips images from replies. Sign-in prompts, missing photos or changes in X’s page format can prevent this. Save the pages to Photos if the link fails.
+- **Reading** — tap a page heading or the page icon to check the original layout. Pinch or double-tap to zoom, use the arrows to turn pages and tap **Reading** to return. Hold a paragraph for highlighting. Choose **Share pages as PDF** to export the page images.
+
+Folio uses Apple Vision on device. iOS 26 and later use document recognition with a line recognition fallback. Older versions use line recognition. Dense groups of labels may appear as zoomable crops. Recognition can miss text, mix columns or misread numbers. Check the page image for exact wording, diagrams and tables. Even a page with no recognised text remains available.
+
+Choose up to 20 images, 24 MB each and 100 MB total. Folio stores resized JPEG copies up to 3,000 pixels on the longest side. The encoded page images are limited to 48 MB per document and the transcript to 4,000 blocks. The PDF export uses those copies and omits the transcript and highlights.
 
 ## Read an article
 
@@ -85,7 +99,7 @@ PDFs rarely label footnotes consistently. Focus can miss a note or hide a captio
 
 The article reader works best with public HTML pages containing the article in the initial response. It keeps headings, paragraphs, lists, quotations, code, figure captions and supported HTTPS links. It fetches supported images from the same HTTPS origin and renders a subset of static SVG. The renderer rebuilds allowed shapes and text in an isolated, nonpersistent WebKit view with JavaScript disabled. It never loads the original HTML into that view. Images on separate CDN domains, external styles, animation and video playback require the original site. Each import considers up to 40 image candidates, with a 5 MB limit per download, 12 MB of encoded artwork and a time budget for starting requests. Pages requiring JavaScript or a login, complex tables and mathematical notation may import incompletely. For those pages, use the original site or import a PDF. HTML input is limited to 8 MB. Reimporting the same final URL, ignoring its fragment, keeps the first saved snapshot and your position.
 
-Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Folio looks for numbered captions below figures, trims nearby whitespace and renders the corresponding region directly from the original PDF. It can also render isolated numbered equations containing an equals sign. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. There is no OCR.
+Folio accepts unlocked PDFs up to 100 MB each. Text mode uses on-device extraction. Folio looks for numbered captions below figures, trims nearby whitespace and renders the corresponding region directly from the original PDF. It can also render isolated numbered equations containing an equals sign. Multi-column pages can appear out of order, and equations or figures may be missing. Switch back to PDF for the original layout. Scans without a text layer require the PDF view. Image recognition applies only to images imported into Documents.
 
 ## Build and run
 
@@ -120,6 +134,8 @@ With a [Personal Team](https://developer.apple.com/help/account/basics/about-you
 
 Folio stores imported document files and filenames, PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
+Selected photos and recognised text stay in the local document. Importing a public X photo link contacts x.com and pbs.twimg.com without an X account. Folio drops the query string and stores the canonical post link. A pasted link on a line by itself is treated as a post when it matches an X status URL.
+
 Importing an arXiv ID contacts arXiv for the paper and citation. Other links contact the hosting site and may redirect. Saving an article or choosing **Download figures** may request images from that site. Reading the saved copy requires no image requests. Saved URLs can include sensitive query parameters. Check them before sharing. Folio has no analytics or library sync service. Device backups may include app data. Keep separate copies of important PDFs.
 
 ## Code map
@@ -128,6 +144,7 @@ Importing an arXiv ID contacts arXiv for the paper and citation. Other links con
 | --- | --- |
 | Library and import | [Library](App/Library.swift), [models and archive](App/Models.swift), [download and validation](App/Import.swift) |
 | Documents | [Library and layout](App/Documents.swift), [Markdown and text parsing](App/DocumentText.swift) |
+| Image documents | [Page recognition](App/ImageDocument.swift), [originals and export](App/ImageReader.swift), [public post import](App/PhotoPost.swift) |
 | Articles and collections | [HTML parser](App/Article.swift), [article reader](App/ArticleReader.swift), [collection membership and filters](App/Collections.swift) |
 | Archive and storage | [Management screens and file measurements](App/Management.swift), [expiry and restoration](App/Library.swift) |
 | Figures | [Article artwork](App/ArticleArt.swift), [PDF regions](App/PageArt.swift), [gallery and viewer](App/Figures.swift) |

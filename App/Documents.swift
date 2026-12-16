@@ -1,9 +1,13 @@
 import SwiftUI
+import PhotosUI
 
 struct DocumentsView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.colorScheme) private var scheme
     let choose: () -> Void
+    @State private var renaming: Paper?
+    @State private var draft = ""
+    @State private var photos: [PhotosPickerItem] = []
     @State private var query = ""
     @State private var discard = false
     @State private var archiving: Paper?
@@ -24,6 +28,11 @@ struct DocumentsView: View {
                 Spacer()
                 Text("Documents").font(.system(.title2, design: .serif, weight: .medium))
                 Spacer()
+                PhotosPicker(selection: $photos, maxSelectionCount: PageIssue.maxPages,
+                             selectionBehavior: .ordered, matching: .images) {
+                    Image(systemName: "photo.on.rectangle.angled").frame(width: 44, height: 44)
+                }.accessibilityLabel("Import from Images")
+                    .accessibilityHint("Select up to 20 pages in reading order")
                 Button { choose() } label: {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                 }.accessibilityLabel("Import document")
@@ -46,7 +55,7 @@ struct DocumentsView: View {
                 ContentUnavailableView {
                     Label("Read a document", systemImage: "doc.text")
                 } description: {
-                    Text("Choose Markdown, HTML, TXT, JSON, JSONL, YAML or log files. Documents stay off your main shelf and widgets.")
+                    Text("Choose a text file or select photos in page order. Documents stay off your main shelf and widgets.")
                 } actions: {
                     Button("Choose from Files", action: choose)
                         .buttonStyle(.borderedProminent)
@@ -73,7 +82,7 @@ struct DocumentsView: View {
             }
             Divider()
             HStack(spacing: 12) {
-                Text("Paste Markdown or choose a text file up to 512 KB.")
+                Text("Paste Markdown or a public X photo link.")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -81,11 +90,26 @@ struct DocumentsView: View {
                     if let text = strings.first { library.add(.markdown(text)) }
                 }
                 .foregroundStyle(Color.surface(scheme == .dark))
-                .accessibilityHint("Save copied text as a Markdown document and read it")
+                .accessibilityHint("Import a public X photo post or save copied text as Markdown")
             }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .foregroundStyle(Color.ink(scheme == .dark))
         .background(Color.surface(scheme == .dark).ignoresSafeArea())
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            query = ""
+            library.add(.photos(items))
+        }
+        .alert("Rename document", isPresented: Binding(get: { renaming != nil },
+            set: { if !$0 { renaming = nil } }), presenting: renaming) { paper in
+            TextField("Title", text: $draft)
+            Button("Save") {
+                library.renameDocument(paper.id, title: draft)
+                query = ""
+            }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.count > 500)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Only the title in Folio changes.") }
         .confirmationDialog("Archive for 14 days?", isPresented: Binding(get: { archiving != nil },
             set: { if !$0 { archiving = nil } }), titleVisibility: .visible, presenting: archiving) { paper in
             Button("Archive") { library.archive(paper.id) }
@@ -120,7 +144,12 @@ struct DocumentsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
             Menu {
-                ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
+                Button { draft = paper.title; renaming = paper } label: { Label("Rename", systemImage: "pencil") }
+                if paper.document == .folioscan {
+                    PageShare(file: library.file(paper), title: paper.title)
+                } else {
+                    ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
+                }
                 Button { archiving = paper } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                 Button(role: .destructive) { deleting = paper } label: { Label("Remove from Folio", systemImage: "trash") }
             } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }

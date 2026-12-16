@@ -1,3 +1,5 @@
+import PhotosUI
+import SwiftUI
 import Foundation
 import CryptoKit
 import PDFKit
@@ -56,11 +58,24 @@ struct Citation {
 }
 
 enum Intake {
+    case photos([PhotosPickerItem]), sharedImages(URL)
     case local(URL), remote(PaperLink), sharedDocument(URL), markdown(String)
-    func prepare() async throws -> (Paper, Data) {
+    func prepare(progress: ImageDocument.Progress = { _, _ in }) async throws -> (Paper, Data) {
         switch self {
+        case .photos(let items):
+            return try await ImageDocument.prepare(count: items.count, progress: progress) { index in
+                guard let data = try await items[index].loadTransferable(type: Data.self) else { throw PageIssue.unreadable }
+                return data
+            }
+        case .sharedImages(let folder):
+            let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            return try await ImageDocument.prepare(count: files.count, progress: progress) { index in
+                try Data(contentsOf: files[index], options: .mappedIfSafe)
+            }
         case .markdown(let text):
             guard text.utf8.count <= SharedDocument.limit else { throw DocumentIssue.size }
+            if let post = PhotoPost(text) { return try await post.prepare(progress: progress) }
             let file = SharedDocument(name: "Pasted Markdown.md", format: .md, data: Data(text.utf8))
             let (parsed, data) = try DocumentText.prepare(file)
             var paper = parsed
@@ -81,6 +96,7 @@ enum Intake {
             let name = url.deletingPathExtension().lastPathComponent
             return try Self.inspect(Transfer.read(url), fallback: UUID(uuidString: name) == nil ? name : "Imported paper")
         case .remote(let link):
+            if let post = PhotoPost(link.pdf.absoluteString) { return try await post.prepare(progress: progress) }
             async let metadata = Self.citation(link.abstractURL)
             let (data, response) = try await Self.download(link.pdf, pdf: true)
             let isPDF = data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil
@@ -105,13 +121,13 @@ enum Intake {
         if pdf && result.0.prefix(1024).range(of: Data("%PDF-".utf8)) == nil { throw ImportIssue.invalidPDF }
         return result.0
     }
-    static func download(_ url: URL, pdf: Bool, imageOrigin: URL? = nil) async throws -> (Data, HTTPURLResponse) {
+    static func download(_ url: URL, pdf: Bool, imageOrigin: URL? = nil, post: Bool = false) async throws -> (Data, HTTPURLResponse) {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = imageOrigin == nil ? (pdf ? 90 : 10) : 5
+        config.timeoutIntervalForResource = post ? 25 : (imageOrigin == nil ? (pdf ? 90 : 10) : 5)
         config.httpShouldSetCookies = false
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
-        let guardrail = DownloadGuard(imageOrigin == nil ? (pdf ? Transfer.maxBytes : 2_000_000) : 5_000_000, origin: imageOrigin)
+        let guardrail = DownloadGuard(post ? 16_000_000 : (imageOrigin == nil ? (pdf ? Transfer.maxBytes : 2_000_000) : 5_000_000), origin: post ? url : imageOrigin)
         let (temp, response): (URL, URLResponse)
         do {
             (temp,response) = try await session.download(from: url, delegate: guardrail)

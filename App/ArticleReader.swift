@@ -14,6 +14,10 @@ struct ArticleReader: View {
     @AppStorage("showFigures") private var showFigures = true
     @AppStorage("showCaptions") private var showCaptions = true
     @State private var figures: [Figure] = []
+    @State private var pages: [Figure] = []
+    @State private var post: URL?
+    @State private var original: Figure?
+    @State private var currentPage = 0
     @State private var legacy = false
     @State private var gallery = false
     @State private var selected: Figure?
@@ -40,6 +44,10 @@ struct ArticleReader: View {
             HStack {
                 Button { save(); library.reader = nil } label: { icon("chevron.left") }.accessibilityLabel(paper.document == nil ? "Library" : "Documents")
                 Text(source?.host ?? paper.byline).font(.subheadline.weight(.medium)).lineLimit(1).frame(maxWidth: .infinity)
+                if !pages.isEmpty {
+                    Button { original = pages[currentPage] } label: { icon("doc.viewfinder") }
+                        .accessibilityLabel("Show original pages")
+                }
                 Menu {
                     if let source {
                         Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
@@ -47,6 +55,9 @@ struct ArticleReader: View {
                             .disabled(fetching || blocks.isEmpty)
                         Link(destination: source) { Label("Open original", systemImage: "safari") }
                         ShareLink(item: source) { Label("Share article link", systemImage: "square.and.arrow.up") }
+                    } else if paper.document == .folioscan {
+                        if let post { Link("Open post on X", destination: post) }
+                        PageShare(file: library.file(paper), title: paper.title)
                     } else {
                         ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
                     }
@@ -91,6 +102,11 @@ struct ArticleReader: View {
         }
         .foregroundStyle(ink).tint(Color.accent(dark)).background(background.ignoresSafeArea())
         .viewer($selected)
+        #if os(iOS)
+        .fullScreenCover(item: $original) { page in originals(page) }
+        #else
+        .sheet(item: $original) { page in originals(page) }
+        #endif
         .sheet(isPresented: $gallery) {
             FigureList(items: figures) { item in
                 showFigures = true
@@ -105,7 +121,13 @@ struct ArticleReader: View {
             let path = library.file(paper)
             do {
                 fraction = paper.position.textFraction ?? 0
-                if let format = paper.document {
+                if paper.document == .folioscan {
+                    let book = try await Task.detached(priority: .userInitiated) { try ImageDocument.load(path) }.value
+                    pages = book.pages
+                    figures = book.details
+                    post = book.post
+                    blocks = book.blocks
+                } else if let format = paper.document {
                     let document = try await Task.detached(priority: .userInitiated) {
                         try DocumentText(Data(contentsOf: path), format: format)
                     }.value
@@ -124,7 +146,7 @@ struct ArticleReader: View {
         }
         .onChange(of: phase) { _, state in if state != .active { save() } }
         .onDisappear { save() }
-        .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false; gallery = false; selected = nil }
+        .onChange(of: library.resumeRequest) { _, _ in appearance = false; finishing = false; gallery = false; selected = nil; original = nil }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             if phase == .active { save() }
         }
@@ -156,14 +178,24 @@ struct ArticleReader: View {
         }
     }
 
+    private func originals(_ page: Figure) -> some View {
+        OriginalPages(pages: pages, start: pages.firstIndex(where: { $0.id == page.id }) ?? 0) {
+            jump = $0
+        }
+    }
+
     private var readingSurface: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 19) {
                         Kicker("\(label) · \(paper.minutes ?? 1) min read").foregroundStyle(Color.accent(dark)).id(-1)
-                        if styles.first?.level != 1 {
+                        if styles.first?.level != 1 || blocks.first?.text != paper.title {
                             Text(paper.title).font(.system(size: max(33, size * 1.65), weight: .medium, design: .serif))
+                        }
+                        if !pages.isEmpty {
+                            Text("Text recognised on device. Tap a page to check charts, numbers and layout.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         if let source {
                             Text(paper.byline).font(.subheadline).foregroundStyle(.secondary)
@@ -179,21 +211,35 @@ struct ArticleReader: View {
                         }
                         ForEach(0...blocks.count, id: \.self) { i in
                             let pictures = figures.filter { $0.anchor == i }
-                            let visible = i < blocks.count && (blocks[i].kind != .caption || showCaptions)
-                            if visible || (showFigures && !pictures.isEmpty) {
+                            let visible = i < blocks.count && (blocks[i].kind != .caption || (pages.isEmpty && showCaptions))
+                            if visible || ((showFigures || !pages.isEmpty) && !pictures.isEmpty) {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    if showFigures {
+                                    if showFigures || !pages.isEmpty {
                                         ForEach(pictures) { figure in
                                             InlineFigure(figure: figure, selection: $selected)
                                         }
                                     }
-                                    if visible { paragraph(i) }
+                                    if let page = pages.firstIndex(where: { $0.anchor == i }) {
+                                        Button { original = pages[page] } label: {
+                                            HStack {
+                                                Label(pages[page].caption, systemImage: "doc.viewfinder")
+                                                Spacer()
+                                                Text("View original").font(.footnote)
+                                                Image(systemName: "chevron.right").font(.caption)
+                                            }.font(.subheadline.weight(.medium)).padding(12)
+                                                .background(.secondary.opacity(0.09), in: .rect(cornerRadius: 10))
+                                        }
+                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { y in
+                                            if y <= 60 { currentPage = max(page, currentPage) }
+                                            else if currentPage == page { currentPage = max(0, page - 1) }
+                                        }
+                                    } else if visible { paragraph(i) }
                                 }.id(i)
                             }
                         }
                         Divider()
                         Button { finish() } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
-                            .buttonStyle(.borderedProminent).padding(.vertical, 10)
+                            .buttonStyle(.borderedProminent).foregroundStyle(Color.surface(dark)).padding(.vertical, 10)
                     }.frame(maxWidth: 660, alignment: .leading).padding(24).frame(maxWidth: .infinity)
                     .onGeometryChange(for: Double.self) { frame in
                         let distance = max(1, frame.size.height - viewport.size.height)

@@ -9,6 +9,10 @@ final class Library: ObservableObject {
     @Published var showingDocuments = false
     @Published private(set) var resumeRequest = 0
     @Published var busy = false
+    @Published private(set) var pageProgress: String?
+    private func progress(_ page: Int, _ total: Int) {
+        pageProgress = "Reading page \(page) of \(total)…"
+    }
     @Published var pending = 0
     @Published var pendingDocuments = 0
     private let disk: Archive
@@ -58,6 +62,12 @@ final class Library: ObservableObject {
         commit { state in
             if let index = state.papers.firstIndex(where: { $0.id == id }) { edit(&state.papers[index]) }
         }
+    }
+    func renameDocument(_ id: UUID, title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 500, paper(id)?.document != nil else { return }
+        update(id) { $0.title = name }
+        if reader?.id == id { reader = paper(id) }
     }
     func handleWidget(_ url: URL) {
         guard url == Bridge.resumeURL else { return }
@@ -182,9 +192,9 @@ final class Library: ObservableObject {
         guard !busy else { return }
         busy = true
         job = Task {
-            defer { busy = false; job = nil; refreshInbox() }
+            defer { pageProgress = nil; busy = false; job = nil; refreshInbox() }
             do {
-                let result = try await input.prepare()
+                let result = try await input.prepare(progress: progress)
                 try Task.checkCancellation()
                 let paper = try store(result)
                 if start { open(paper.id) }
@@ -195,7 +205,7 @@ final class Library: ObservableObject {
     private func inbox(documents: Bool) -> [URL] {
         guard let group, let dir = try? Bridge.inbox(group) else { return [] }
         return ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
-            .filter { (documents ? ["document"] : ["pdf","link"]).contains($0.pathExtension) && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
+            .filter { (documents ? ["document", "photos", "post"] : ["pdf","link"]).contains($0.pathExtension) && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
     }
     func refreshInbox() {
         pending = inbox(documents: false).count
@@ -211,20 +221,26 @@ final class Library: ObservableObject {
         guard !busy else { return }
         busy = true
         job = Task {
-            defer { busy = false; job = nil; refreshInbox() }
+            defer { pageProgress = nil; busy = false; job = nil; refreshInbox() }
             var failures: [String] = []
-            for item in inbox(documents: documents) {
+            let items = inbox(documents: documents)
+            for item in items {
+                pageProgress = nil
                 do {
                     try Task.checkCancellation()
                     let input: Intake
                     switch item.pathExtension {
+                    case "photos": input = .sharedImages(item)
                     case "document": input = .sharedDocument(item)
                     case "pdf": input = .local(item)
                     default: input = .remote(try PaperLink(String(contentsOf: item, encoding: .utf8)))
                     }
-                    let result = try await input.prepare()
+                    let result = try await input.prepare(progress: progress)
                     try Task.checkCancellation()
-                    _ = try store(result)
+                    let saved = try store(result)
+                    if documents && items.count == 1 && saved.document == .folioscan {
+                        open(saved.id)
+                    }
                     try FileManager.default.removeItem(at: item)
                 } catch { if !Task.isCancelled { failures.append(error.localizedDescription) } }
                 if Task.isCancelled { break }

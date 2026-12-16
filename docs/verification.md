@@ -1,5 +1,35 @@
 # Verification record
 
+## Build 9 · Image documents and renaming · 16 December 2026
+
+The [offline suite](../Tests/Checks.swift) generates two labelled images, hands them to the share receiver and reads the stored transcript in order. It checks the page count after PDF export and confirms that archive expiry removes the saved file. Separate fixtures exercise title changes, missing pages and unrelated replies. Run `Tests/check.sh` on macOS for the [138-check offline run](results/image-documents-offline.txt) or `Tests/check.sh --network` for the [154-check run with live sources](results/image-documents-regression.txt). These records are excerpts. Both runs used a persistent compiler module cache on Apple silicon, macOS 26.3 and Xcode 26.6.
+
+### Public photo post check
+
+Choose a public X photo post with clearly legible text on every page. Set `POST_URL` to its HTTPS link and `PAGE_COUNT` to the number of images shown in the post. Run from the repository root.
+
+```sh
+Tests/check.sh --photo-post "$POST_URL" "$PAGE_COUNT"
+```
+
+[One live run](results/image-documents-live.txt) used an eight-image post with two-column text and charts. The check passes an item provider containing the URL to the share receiver, imports the pending item, reopens the library and decodes each page image. All eight pages contained recognised text. Word counts are whitespace-delimited OCR output. The 21 crops are automatically selected regions and may include ordinary text. No transcription accuracy, chart coverage or numeric fidelity was measured. The source images and transcript are excluded from the repository. This procedure can be repeated with other public posts. Availability and page markup can change.
+
+### iPhone checks
+
+Set `FOLIO_SIMULATOR_UDID` to an installed iPhone simulator identifier. Run these two tests on their own to exercise the older Files picker and the new image reader.
+
+```sh
+xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug \
+  -destination "platform=iOS Simulator,id=$FOLIO_SIMULATOR_UDID" \
+  -parallel-testing-enabled NO \
+  -only-testing:FolioUITests/FolioUITests/testDocumentPicker \
+  -only-testing:FolioUITests/FolioUITests/testImageDocument test
+```
+
+Both tests passed on an iPhone 15 Pro simulator with iOS 26.5. The image test changes a title, relaunches, opens the renamed document, views the second original page and returns to reading. An earlier run tapped the menu before it opened. The test now waits for the import overlay to clear and retries the menu if needed. A separate simulator run passed the public link into the paste handler and displayed an eight-page document.
+
+The unsigned Release build from a clean source archive included both extensions. The paired iPhone reported build 8 before installation and build 9 afterwards. This verifies installation. The host app’s share sheet, the Photos selection UI and OCR on physical hardware were not exercised.
+
 ## Build 8 · Document import · 13 December 2026
 
 On build 7 the simulator registered a tap on **Choose from Files** but stayed in Documents. Build 8 uses one file picker for the library and Documents. On an iPhone 15 Pro simulator running iOS 26.5, [testDocumentPicker](../Tests/FolioUITests.swift) opened Files from **Choose from Files**, dismissed it, then opened it again from **+** and dismissed it. The test checks for the system Cancel button and verifies that the import control is available again after each dismissal.

@@ -117,10 +117,11 @@ enum Transfer {
 }
 
 enum DocumentFormat: String, Codable {
-    case md, markdown, txt, log, json, jsonl, yaml, yml, html, htm
+    case folioscan, md, markdown, txt, log, json, jsonl, yaml, yml, html, htm
 
     var label: String {
         switch self {
+        case .folioscan: return "Image document"
         case .md, .markdown: return "Markdown"
         case .txt: return "Plain text"
         case .html, .htm: return "HTML"
@@ -156,7 +157,7 @@ struct SharedDocument: Codable {
     let data: Data
 
     static func read(_ url: URL) throws -> Self {
-        guard let format = DocumentFormat(rawValue: url.pathExtension.lowercased()) else { throw DocumentIssue.type }
+        guard let format = DocumentFormat(rawValue: url.pathExtension.lowercased()), format != .folioscan else { throw DocumentIssue.type }
         let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard info.isRegularFile == true else { throw DocumentIssue.type }
         guard (info.fileSize ?? 0) <= limit else { throw DocumentIssue.size }
@@ -169,5 +170,33 @@ struct SharedDocument: Codable {
     func stage(in root: URL) throws {
         let url = try Bridge.inbox(root).appendingPathComponent(UUID().uuidString + ".document")
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+}
+
+enum PageIssue: LocalizedError {
+    case unavailable, unreadable, limit
+    static let maxPages = 20
+    static let maxFile = 24_000_000
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "X didn’t provide a complete public photo set. Save the pages to Photos and select them in order in Documents."
+        case .unreadable: return "A page could not be read. Check the images or try saving the pages to Photos."
+        case .limit: return "Choose 1–20 images, up to 24 MB each and 100 MB total."
+        }
+    }
+}
+
+/// Only accept a complete post URL. Leave prose containing a link as Markdown.
+struct PhotoPost {
+    let url: URL
+    let id: String
+    init?(_ text: String) {
+        guard let input = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              input.scheme?.lowercased() == "https", input.port == nil, input.user == nil, input.password == nil,
+              ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(input.host?.lowercased() ?? ""),
+              let match = input.path.wholeMatch(of: #/\/([a-zA-Z0-9_]{1,15}|i\/web)\/status\/([0-9]{1,22})(?:\/photo\/[0-9]+)?\/?/#),
+              let canonical = URL(string: "https://x.com/\(match.1)/status/\(match.2)") else { return nil }
+        id = String(match.2)
+        url = canonical
     }
 }
