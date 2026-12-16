@@ -1,5 +1,18 @@
 # Verification record
 
+## Build 12 · PDF resume on iPhone · 16 December 2026
+
+In the [resume test](../Tests/FolioUITests.swift), a five-page fixture reached page two and returned to text mode through the widget URL. On build 11, switching back to PDF and reopening advanced the displayed page. The [iPhone sampler](../App/ReadingSession.swift) now converts the top of the visible PDF view into page coordinates. The test retained its page-two assertions.
+
+Run `testReadAndResume` with the following command on an iPhone simulator. On iPhone 15 Pro with iOS 26.5 and Xcode 26.6, the first build 12 run timed out waiting for the text view. An isolated rerun of the same binary passed, including the final page-two check. The unsigned Release build succeeded. A paired iPhone reported build 12 after the signed update. The simulator exercise covers this fixture and mode sequence. It does not establish exact line restoration at every zoom or orientation.
+
+```sh
+xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug \
+  -destination "platform=iOS Simulator,id=$FOLIO_SIMULATOR_UDID" \
+  -parallel-testing-enabled NO \
+  -only-testing:FolioUITests/FolioUITests/testReadAndResume test
+```
+
 ## Build 11 · Document refresh and scrolling · 16 December 2026
 
 Use **… → Refresh formatting** on a document or in its reader. [Refresh and replacement](../App/Library.swift) and [page recognition](../App/ImageDocument.swift) are covered by [native checks](../Tests/Checks.swift). On Apple silicon with macOS 26.3, Xcode 26.6 and a reused compiler module cache, `Tests/check.sh` passed 156 checks and `Tests/check.sh --network` passed 172 including arXiv. [Selected output and timings](results/reader-refresh.txt) include a cancelled refresh, byte equality of saved page images, retained progress and quotes, a legacy post and Markdown equation recognition.

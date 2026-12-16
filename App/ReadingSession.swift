@@ -52,11 +52,20 @@ final class ReadingSession: ObservableObject {
         view.go(to: PDFDestination(page: page, at: point))
     }
     func sample() {
-        guard !textMode, ready, let document, let destination = view.currentDestination,
-              let page = destination.page else { return }
+        guard !textMode, ready, let document else { return }
+        #if os(iOS)
+        // On iPhone currentDestination can follow the lower edge of the viewport.
+        // Restoring that point at the top advances the reader on every reopen.
+        guard view.window != nil, !view.bounds.isEmpty else { return }
+        let top = CGPoint(x: view.bounds.midX, y: view.bounds.minY + min(8, view.bounds.height / 2))
+        guard let page = view.page(for: top, nearest: true) else { return }
+        let point = view.convert(view.bounds.origin, to: page)
+        #else
+        guard let destination = view.currentDestination, let page = destination.page else { return }
+        let point = destination.point
+        #endif
         let index = document.index(for: page)
         guard (0..<document.pageCount).contains(index) else { return }
-        let point = destination.point
         guard point.x.isFinite && point.y.isFinite && abs(point.x) < 1e7 && abs(point.y) < 1e7 else { return }
         let zoom = view.scaleFactor / max(0.01, view.scaleFactorForSizeToFit)
         let next = Position(index: index, x: point.x, y: point.y, zoom: zoom.isFinite ? zoom : 1)
