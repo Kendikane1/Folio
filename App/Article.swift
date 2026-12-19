@@ -85,8 +85,9 @@ private final class ArticleParser {
     var blocks: [Article.Block] = []
     private let skip: Set<String> = ["script","style","noscript","template","svg","canvas","nav","aside",
         "footer","form","button","input","textarea","select","iframe","audio","video","object","embed","dialog"]
+    // Layout flags such as no-sidebar and has-comments describe the container.
     private let noise = try! NSRegularExpression(pattern:
-        #"(?i)(?:^|[ _-])(comments?|related|sidebar|newsletter|subscribe|share|sharing|social|footer|cookie|advertisement|promo|breadcrumb|navigation|anim-stage|anim-bar|eq-narrow)(?:$|[ _-])"#)
+        #"(?i)(?:^|[\s_-])(?<!\bno-)(?<!\bwithout-)(?<!\bwith-)(?<!\bhas-)(comments?|related|sidebar|newsletter|subscribe|share|sharing|social|footer|cookie|advertisement|promo|breadcrumb|navigation|navbox|anim-stage|anim-bar|eq-narrow)(?!-enabled\b)(?:$|[\s_-])"#)
 
     init(source: URL?) { self.source = source }
 
@@ -152,8 +153,11 @@ private final class ArticleParser {
             blocks.removeFirst()
         }
         if let first = blocks.first, !author.isEmpty && first.text == author { blocks.removeFirst() }
-        let prose = blocks.filter { [.paragraph, .quote, .list].contains($0.kind) }
-        guard prose.reduce(0, { $0 + $1.text.count }) >= 120, blocks.count <= 2500 else { throw ImportIssue.article }
+        let prose = blocks.filter { [.paragraph, .quote, .list].contains($0.kind) }.reduce(0) { $0 + $1.text.count }
+        if prose < 120 {
+            let code = blocks.filter { $0.kind == .code }.reduce(0) { $0 + $1.text.count }
+            guard prose >= 40, prose + code >= 160 else { throw ImportIssue.article }
+        }
         let removed = originalCount - blocks.count
         art = art.filter { $0.anchor >= removed }
         for i in art.indices { art[i].anchor -= removed }
@@ -183,7 +187,16 @@ private final class ArticleParser {
                 }
                 return found
             }
-            source = prop(node, "alttext") ?? annotation(node)
+            if let tex = prop(node, "alttext") ?? annotation(node) {
+                source = tex
+            } else if tag == "math", let value = prop(node, "data-mw"), value.utf8.count <= 16_384,
+                      let data = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any],
+                      let body = data["body"] as? [String: Any] {
+                source = body["extsrc"] as? String
+                if let attrs = data["attrs"] as? [String: Any], attrs["display"] as? String == "block" {
+                    display = true
+                }
+            } else { return nil }
         } else { return nil }
         guard let source, !source.isEmpty, source.utf8.count <= 4096 else { return nil }
         return display ? "\\[" + source + "\\]" : "\\(" + source + "\\)"
@@ -216,7 +229,7 @@ private final class ArticleParser {
         switch name(node) {
         case "h1","h2","h3","h4","h5","h6": kind = .heading
         case "p": kind = .paragraph
-        case "tr" where source == nil: kind = .paragraph
+        case "tr": kind = .paragraph
         case "li": kind = .list
         case "pre": kind = .code
         case "blockquote": kind = .quote
@@ -227,7 +240,7 @@ private final class ArticleParser {
             children(node) { child in
                 if child.pointee.type == XML_TEXT_NODE, !plain(child).isEmpty { hasText = true }
                 if child.pointee.type == XML_ELEMENT_NODE,
-                   ["div","p","li","ol","ul","section","blockquote","pre","figure","h1","h2","h3","article"].contains(name(child)) {
+                   ["div","p","li","ol","ul","table","section","blockquote","pre","figure","h1","h2","h3","article"].contains(name(child)) {
                     hasBlocks = true
                 }
             }
@@ -236,16 +249,51 @@ private final class ArticleParser {
         }
         var text = ""
         var links: [Article.Reference] = []
-        func append(_ item: Node) {
+        let row = name(node) == "tr"
+        var cells: [String] = []
+        var afterBreak = false
+        func endCell() {
+            let cell = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !cell.isEmpty { cells.append(cell) }
+            text = ""
+            afterBreak = false
+        }
+        func flush() throws {
+            if row {
+                endCell()
+                text = cells.joined(separator: " · ")
+                cells.removeAll()
+            } else {
+                text = kind == .code ? text.trimmingCharacters(in: .newlines) :
+                    text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            }
+            if !text.isEmpty {
+                guard text.utf8.count < 150_000, blocks.count < 2500 else { throw ImportIssue.article }
+                blocks.append(.init(kind: kind, text: text, links: links))
+            }
+            text = ""
+            links = []
+        }
+        func append(_ item: Node) throws {
             if item.pointee.type == XML_TEXT_NODE, let value = item.pointee.content {
-                text += String(cString: value)
+                let fragment = String(cString: value)
+                if afterBreak && fragment.contains(where: { !$0.isWhitespace }) { afterBreak = false }
+                text += fragment
                 return
             }
             guard item.pointee.type == XML_ELEMENT_NODE else { return }
-            if kind != .code, let math = equation(item) { text += math; return }
+            if kind != .code, let math = equation(item) { afterBreak = false; text += math; return }
             guard !picture(item), !ignored(item) else { return }
             let tag = name(item)
-            if source == nil, (tag == "td" || tag == "th"), !text.isEmpty { text += " · " }
+            // Preserve nested layout rows and paragraph breaks in older essays.
+            if row {
+                if tag == "tr", item != node { try flush() }
+                if tag == "td" || tag == "th" { endCell() }
+                if tag == "br" {
+                    if afterBreak { try flush() }
+                    afterBreak = true
+                }
+            }
             if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
             if tag == "a", let path = prop(item, "href"), !path.hasPrefix("#"),
                let dest = URL(string: path, relativeTo: source)?.absoluteURL, dest.scheme == "https",
@@ -253,14 +301,12 @@ private final class ArticleParser {
                 let label = plain(item)
                 if !label.isEmpty { links.append(.init(text: label, destination: dest)) }
             }
-            children(item, append)
+            try children(item, append)
+            if row, tag == "tr", item != node { try flush() }
             if prop(item, "class") == "num" { text += "  " }
         }
-        append(node)
-        text = kind == .code ? text.trimmingCharacters(in: .newlines) : text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !text.isEmpty else { return }
-        guard text.utf8.count < 150_000, blocks.count < 2500 else { throw ImportIssue.article }
-        blocks.append(.init(kind: kind, text: text, links: links))
+        try append(node)
+        try flush()
     }
 }
 

@@ -325,6 +325,42 @@ struct Checks {
         <figure><svg><text>Never import</text></svg><figcaption>Low tide</figcaption></figure>
         <ul><li>East bank</li></ul><pre>let tide = 0</pre></article><footer>Never import</footer></body></html>
         """
+        func webBlocks(_ html: String) throws -> [Article.Block] {
+            let snapshot = try Article.extract(Data(html.utf8), url: webURL)
+            return try JSONDecoder().decode(Article.self, from: snapshot.1).blocks
+        }
+        let paragraph = String(repeating: "The estuary is shallow at low tide. ", count: 4)
+        let flags = try webBlocks("""
+        <body class="without-sidebar"><main class="no-sidebar has-comments">
+        <article class="comments-enabled"><p>\(paragraph)</p><div class="sidebar">Hidden</div>
+        <article class="comment-card"><p>Excluded</p></article><p>After</p></article></main></body>
+        """)
+        try expect(flags.map(\.text) == [String(paragraph.dropLast()), "After"],
+                   "Keep articles with layout flags and omit comment cards")
+        let tableRows = try webBlocks("""
+        <article><p>\(paragraph)</p><table><tr><th>Gauge</th><th>Depth</th></tr>
+        <tr><td><a href="/west">West</a></td><td>3.2</td></tr><tr><td></td></tr></table>
+        <table class="navbox"><tr><td>Related links</td></tr></table></article>
+        """)
+        try expect(tableRows.dropFirst().map(\.text) == ["Gauge · Depth", "West · 3.2"] &&
+                   tableRows.last?.links.first?.destination.path == "/west", "Preserve online table headers, cells and links")
+        let essay = try webBlocks("""
+        <table><tr><td></td><td><table><tr><td><font>First<br>line<br> <br>\(paragraph)<br><br>
+        Last</font></td></tr></table></td></tr></table>
+        """)
+        try expect(essay.map(\.text) == ["First line", String(paragraph.dropLast()), "Last"],
+                   "Split nested layout tables into paragraphs at double breaks")
+        let mathHTML = try webBlocks(#"""
+        <main><p>\#(paragraph)<math data-mw='{"body":{"extsrc":"x_i"}}'>duplicate</math></p>
+        <math data-mw='{"attrs":{"display":"block"},"body":{"extsrc":"\\sum_i x_i"}}'></math>
+        <math data-mw='not JSON'></math></main>
+        """#)
+        try expect(mathHTML.count == 2 && mathHTML[0].text.hasSuffix(#"\(x_i\)"#) &&
+                   mathHTML[1].text == #"\[\sum_i x_i\]"#, "Recover inline and display TeX from Parsoid metadata")
+        let snippet = "<pre><code>" + String(repeating: "print(value)\n", count: 12) + "</code></pre>"
+        let tip = try webBlocks("<article><p>Use this helper to inspect the current depth at each station.</p>\(snippet)</article>")
+        try expect(tip.map(\.kind) == [.paragraph, .code] && (try? webBlocks("<main>\(snippet)</main>")) == nil,
+                   "Accept explained code samples and reject code-only shells")
         let extracted = try Article.extract(Data(markup.utf8), url: webURL)
         let article = try mixed.store(extracted)
         let offline = try JSONDecoder().decode(Article.self, from: Data(contentsOf: mixed.file(article)))
