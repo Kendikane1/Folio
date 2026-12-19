@@ -850,6 +850,10 @@ struct Checks {
         try expect(MathSource.nativeLaTeX(#"\circlearrowleft \circlearrowright"#) == "↺ ↻" &&
                    equations(AttributedString("Use x_A and x_B, keep long_key.")).map(\.latex) == ["x_A","x_B"],
                    "Support circular arrows and short indexed variables without changing identifiers")
+        try expect(equations(AttributedString(#"Look inside /tmp/a_1/b_2 or C:\a_1\b_2 for outputs."#)).isEmpty,
+                   "Keep bare path components out of subscript math")
+        try expect(equations(AttributedString("Use e_g or i_e with x_i, p_j and $e_g$.")).map(\.latex) == ["x_i", "p_j", "e_g"],
+                   "Ignore prose shorthand while preserving indexed variables and explicit TeX")
         let cells = [ImageDocument.Region("Price", CGRect(x: 0.1, y: 0.52, width: 0.1, height: 0.03)),
                      .init("Quantity", CGRect(x: 0.3, y: 0.52, width: 0.1, height: 0.03)),
                      .init("5", CGRect(x: 0.1, y: 0.45, width: 0.02, height: 0.02)),
