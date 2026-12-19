@@ -191,19 +191,10 @@ extension Flow {
     static func focusedBlocks(_ page: PDFPage, index: Int) -> [String] {
         let raw = page.string ?? ""
         func fallback() -> [String] { blocks(raw, pageNumber: index + 1) }
-        let count = page.numberOfCharacters
-        guard page.rotation == 0, (1...60_000).contains(count),
-              let selection = page.selection(for: NSRange(location: 0, length: count)) else { return fallback() }
-        let lines: [Line] = selection.selectionsByLine().compactMap { item in
-            guard let text = item.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-            let box = item.bounds(for: page)
-            return Line(text: text, box: box)
-        }
-        guard lines.count > 2, lines.reduce(0, { $0 + $1.text.utf16.count }) >= raw.utf16.count * 3 / 4 else {
-            return fallback()
-        }
-        let margins = margins(page, index: index)
-        let text = focusedText(lines, crop: page.bounds(for: .cropBox), first: index == 0, margins: margins)
+        let lines = PageArt.lines(page)
+        guard lines.count > 2 else { return fallback() }
+        let layout = PageArt.layout(page, rows: lines)
+        let text = focusedText(layout.rows, crop: layout.crop, first: index == 0, margins: margins(page, index: index))
         return text.isEmpty ? fallback() : blocks(text)
     }
 

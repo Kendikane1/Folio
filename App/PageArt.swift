@@ -5,7 +5,7 @@ enum Passage {
     case illustration(Figure)
 }
 
-/// Coordinates stay in PDF space until drawing, including nonzero crop origins.
+/// Text selections and ink use PDF coordinates. Final crops follow the displayed page.
 enum PageArt {
     struct Placement {
         let figure: Figure
@@ -13,7 +13,7 @@ enum PageArt {
     }
     static func lines(_ page: PDFPage) -> [Flow.Line] {
         let count = page.numberOfCharacters
-        guard page.document?.allowsCopying == true, page.rotation == 0, (1...60_000).contains(count),
+        guard page.document?.allowsCopying == true, (1...60_000).contains(count),
               let selection = page.selection(for: NSRange(location: 0, length: count)) else { return [] }
         let lines: [Flow.Line] = selection.selectionsByLine().compactMap { item in
             guard let text = item.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
@@ -24,6 +24,30 @@ enum PageArt {
         return lines
     }
 
+    // PDFKit selection boxes and drawPDFPage both use the unrotated page.
+    // A rotation tag can turn ordinary horizontal text sideways, or it can
+    // make text written vertically in the PDF stream upright.
+    private static func rotation(_ ref: CGPDFPage?) -> CGAffineTransform {
+        switch ((ref?.rotationAngle ?? 0) % 360 + 360) % 360 {
+        case 90: return CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)
+        case 180: return CGAffineTransform(scaleX: -1, y: -1)
+        case 270: return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+        default: return .identity
+        }
+    }
+
+    static func layout(_ page: PDFPage, rows: [Flow.Line]) -> (rows: [Flow.Line], crop: CGRect, transform: CGAffineTransform) {
+        let crop = page.bounds(for: .cropBox)
+        let turn = rotation(page.pageRef)
+        guard !turn.isIdentity else { return (rows, crop, .identity) }
+        let lines = rows.filter { $0.text.count > 4 }
+        let vertical = lines.filter { $0.box.height > $0.box.width }.count
+        let reversed = turn.a == -1 && page.numberOfCharacters > 1 &&
+            page.characterBounds(at: 0).midX > page.characterBounds(at: 1).midX
+        guard reversed || (turn.a == 0 && vertical * 2 > lines.count) else { return (rows, crop, .identity) }
+        return (rows.map { Flow.Line(text: $0.text, box: $0.box.applying(turn)) }, crop.applying(turn), turn)
+    }
+
     static func passages(_ page: PDFPage, index: Int, focus: Bool) -> [Passage] {
         guard page.document?.allowsCopying == true else { return [] }
         let rows = lines(page)
@@ -32,7 +56,8 @@ enum PageArt {
             return (focus ? Flow.focusedBlocks(page, index: index) :
                 Flow.blocks(page.string ?? "", pageNumber: index + 1)).map(Passage.prose)
         }
-        let filtered = focus ? Flow.focusedText(rows, crop: page.bounds(for: .cropBox),
+        let layout = layout(page, rows: rows)
+        let filtered = focus ? Flow.focusedText(layout.rows, crop: layout.crop,
             first: index == 0, margins: Flow.margins(page, index: index)) : nil
         let keep = filtered.map { Set($0.components(separatedBy: "\n")) }
         var result: [Passage] = []
@@ -51,7 +76,11 @@ enum PageArt {
     }
 
     static func locate(_ page: PDFPage, index: Int, rows: [Flow.Line]) -> [Placement] {
-        let crop = page.bounds(for: .cropBox)
+        let (rows, crop, transform) = layout(page, rows: rows)
+        let display = rotation(page.pageRef)
+        func region(_ box: CGRect) -> CGRect {
+            box.applying(transform.inverted()).applying(display)
+        }
         guard crop.width > 0, crop.height > 0, crop.width < 5000, crop.height < 5000 else { return [] }
         var output: [Placement] = []
         let starts = rows.indices.filter { rows[$0].text.range(of: #"(?i)^fig(?:ure)?\.?\s*(?:[A-Z]?\d|$)"#, options: .regularExpression) != nil }
@@ -91,15 +120,26 @@ enum PageArt {
                 caption += " " + more.map { rows[$0].text }.joined(separator: " ")
                 last = next
             }
-            let bottom = first.box.maxY + 2
-            let previous = rows.filter { line in
-                line.box.minY > bottom && line.box.midX >= left && line.box.midX <= right &&
-                    (line.text.count >= 55 || Flow.isHeading(line.text) || line.text.hasPrefix("Figure ") ||
-                     (line.text.count >= 12 && line.text.hasSuffix(".") && line.height >= h * 0.9))
-            }.map { $0.box.minY }.min() ?? crop.maxY
-            let area = CGRect(x: left, y: bottom, width: right - left, height: previous - bottom - 2)
-            guard previous - bottom > 42, let rect = ink(page, inside: area),
-                  rect.height >= 38, rect.width >= 58, rect.minY - bottom < max(50, h * 6) else { continue }
+            func artwork(above: Bool) -> (CGRect, CGRect)? {
+                let edge = above ? first.box.maxY + 2 : last.box.minY - 2
+                let boundaries = rows.filter { line in
+                    (above ? line.box.minY > edge : line.box.maxY < edge) &&
+                        line.box.midX >= left && line.box.midX <= right &&
+                        (line.text.count >= 55 || Flow.isHeading(line.text) || line.text.hasPrefix("Figure ") ||
+                         line.text.hasPrefix("Table ") || line.text.hasPrefix("Algorithm ") ||
+                         (line.text.count >= 12 && line.text.hasSuffix(".") && (!above || line.height >= h * 0.9)))
+                }
+                let near = above ? edge : (boundaries.map { $0.box.maxY }.max() ?? crop.minY) + 2
+                let far = above ? (boundaries.map { $0.box.minY }.min() ?? crop.maxY) - 2 : edge
+                guard far - near > 40 else { return nil }
+                let area = CGRect(x: left, y: near, width: right - left, height: far - near)
+                guard let ink = ink(page, inside: area.applying(transform.inverted())) else { return nil }
+                let rect = ink.applying(transform)
+                let gap = above ? rect.minY - edge : edge - rect.maxY
+                guard rect.height >= 38, rect.width >= 58, gap < max(50, h * 6) else { return nil }
+                return (area, rect)
+            }
+            guard let (area, rect) = artwork(above: true) ?? artwork(above: false) else { continue }
             let inside = rows.indices.filter { rect.contains(CGPoint(x: rows[$0].box.midX, y: rows[$0].box.midY)) }
             // Some exporters repeat invisible panel labels outside the ink.
             let labels = Set(inside.map { rows[$0].text })
@@ -109,20 +149,33 @@ enum PageArt {
                     area.contains(CGPoint(x: line.box.midX, y: line.box.midY))
             }
             let consumed = Set(ids + inside + duplicates)
-            guard !output.contains(where: { !$0.lines.isDisjoint(with: consumed) }) else { continue }
-            output.append(Placement(figure: Figure(anchor: index, caption: caption, region: rect), lines: consumed))
+            let box = region(rect)
+            guard !output.contains(where: { !$0.lines.isDisjoint(with: consumed) || $0.figure.region?.intersects(box) == true }) else { continue }
+            output.append(Placement(figure: Figure(anchor: index, caption: caption, region: box), lines: consumed))
         }
 
         // Only promote isolated, numbered display equations with a visible
         // operator. Leave ambiguous formulae and inline maths in the prose.
-        for line in rows where line.box.maxX > crop.minX + crop.width * 0.72 &&
-            line.text.range(of: #"\(\d{1,3}[a-z]?\)$"#, options: .regularExpression) != nil {
-            let band = rows.indices.filter { abs(rows[$0].box.midY - line.box.midY) <= max(line.height * 1.2, 12) }
-            let region = band.reduce(CGRect.null) { $0.union(rows[$1].box) }
+        for line in rows {
+            let left = split && line.box.minX >= crop.midX ? crop.midX : crop.minX
+            let right = split && line.box.maxX <= crop.midX ? crop.midX : crop.maxX
+            let width = right - left
+            guard line.box.maxX > left + width * 0.72,
+                  line.text.range(of: #"\(\d{1,3}[a-z]?\)$"#, options: .regularExpression) != nil else { continue }
+            // A single line may include both the equation and its number.
+            // A tall math font can otherwise pull the next paragraph into the crop.
+            let radius = split && line.text.contains("=") ? max(line.height * 0.6, 6) : max(line.height * 1.2, 12)
+            let band = rows.indices.filter {
+                let box = rows[$0].box
+                return box.midX >= left && box.midX < right &&
+                    abs(box.midY - line.box.midY) <= radius
+            }
+            let bounds = band.reduce(CGRect.null) { $0.union(rows[$1].box) }
             let text = band.map { rows[$0].text }.joined()
-            guard text.contains("="), text.count < 115, region.minX > crop.minX + crop.width * 0.21,
-                  region.height < 65, !output.contains(where: { !$0.lines.isDisjoint(with: band) }) else { continue }
-            let rect = region.insetBy(dx: -5, dy: -4).intersection(crop)
+            guard text.contains("="), text.count < 115, bounds.minX > left + width * 0.21,
+                  bounds.height < 65, !output.contains(where: { !$0.lines.isDisjoint(with: band) }) else { continue }
+            let column = CGRect(x: left, y: crop.minY, width: width, height: crop.height)
+            let rect = region(bounds.insetBy(dx: -5, dy: -4).intersection(column))
             guard !rect.isEmpty else { continue }
             output.append(Placement(figure: Figure(anchor: index, caption: "", alt: text,
                                                    region: rect, equation: true), lines: Set(band)))
@@ -160,15 +213,16 @@ enum PageArt {
             width: Int(ceil(region.width * scale)), height: Int(ceil(region.height * scale)),
             bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        paint(ref, ctx, region, scale)
+        paint(ref, ctx, region, scale, transform: rotation(ref))
         return ctx.makeImage()
     }
 
-    private static func paint(_ page: CGPDFPage, _ context: CGContext, _ rect: CGRect, _ scale: CGFloat) {
+    private static func paint(_ page: CGPDFPage, _ context: CGContext, _ rect: CGRect, _ scale: CGFloat, transform: CGAffineTransform = .identity) {
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -rect.minX, y: -rect.minY)
+        context.concatenate(transform)
         context.drawPDFPage(page)
     }
 }

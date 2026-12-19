@@ -173,6 +173,34 @@ struct Checks {
         try expect(body.contains("Figure 1 shows") && body.contains("closing paragraph") && !body.contains("Red square"),
                    "Keep surrounding prose and avoid duplicate captions")
         try expect(hasInk(art.first?.bitmap(drawn, pixels: 600), red: true), "Render the expected red artwork from the saved PDF")
+        let chartURL = root.appendingPathComponent("chart.pdf")
+        try diagram(at: chartURL, topCaption: true)
+        guard let chartBook = PDFDocument(url: chartURL), let chart = chartBook.page(at: 0) else { throw ImportIssue.invalidPDF }
+        let topCaption = PageArt.locate(chart, index: 0, rows: PageArt.lines(chart))
+        try expect(topCaption.count == 1 && hasInk(topCaption[0].figure.bitmap(chartURL, pixels: 600), red: true) &&
+                   topCaption[0].lines.count == 1, "Find the chart below its caption without consuming the following paragraph")
+        let columnsURL = root.appendingPathComponent("columns.pdf")
+        try equationColumns(at: columnsURL)
+        guard let pair = PDFDocument(url: columnsURL), let sheet = pair.page(at: 0) else { throw ImportIssue.invalidPDF }
+        let equationsByColumn = PageArt.locate(sheet, index: 0, rows: PageArt.lines(sheet))
+        try expect(equationsByColumn.count == 2 && equationsByColumn.allSatisfy {
+            $0.figure.equation && hasInk($0.figure.bitmap(columnsURL, pixels: 600))
+        } && equationsByColumn[0].lines.isDisjoint(with: equationsByColumn[1].lines) &&
+            equationsByColumn.filter { $0.figure.alt.contains("=") && !$0.figure.alt.contains("prose") }.count == 2,
+                   "Separate two numbered equations at the same height and retain nearby prose")
+        for rotation in [90, 180, 270] {
+            let rotated = root.appendingPathComponent("rotated.pdf")
+            drawing.rotation = rotation
+            guard sample.write(to: rotated), let copy = PDFDocument(url: rotated), let sheet = copy.page(at: 0) else {
+                throw ImportIssue.invalidPDF
+            }
+            let lines = PageArt.lines(sheet)
+            let items = PageArt.locate(sheet, index: 0, rows: lines)
+            try expect(sheet.rotation == rotation && lines.count == 3 && items.count == 1 &&
+                       hasInk(items[0].figure.bitmap(rotated, pixels: 600), red: true) &&
+                       Flow.focusedBlocks(sheet, index: 0).joined().contains("closing paragraph"),
+                       "Preserve text and red artwork at \(rotation) degrees with a nonzero crop origin")
+        }
         let focused = Flow.focusedBlocks(page, index: 0).joined(separator: " ")
         if CommandLine.arguments.contains("--network") {
             var diagrams: [Figure] = []
@@ -884,14 +912,34 @@ struct Checks {
         return count > 50
     }
 
-    static func diagram(at url: URL) throws {
+    static func equationColumns(at url: URL) throws {
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let c = CGContext(url as CFURL, mediaBox: &box, nil) else { throw ImportIssue.invalidPDF }
+        c.beginPDFPage(nil)
+        func draw(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 10) {
+            c.textPosition = CGPoint(x: x, y: y)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text,
+                attributes: [.font: NSFont.systemFont(ofSize: size)])), c)
+        }
+        for x: CGFloat in [35, 341] {
+            for i in 0..<4 { draw("A line of prose in a narrow column.", x, 710 - CGFloat(i * 14)) }
+            draw("More prose immediately below the formula.", x, 581)
+        }
+        draw("y = x + 2", 92, 600, 13)
+        draw("(1)", 264, 600, 13)
+        draw("z = a + b       (2)", 430, 600, 16)
+        c.endPDFPage()
+        c.closePDF()
+    }
+
+    static func diagram(at url: URL, topCaption: Bool = false) throws {
         var box = CGRect(x: 10, y: 20, width: 612, height: 792)
         guard let c = CGContext(url as CFURL, mediaBox: &box, nil) else { throw ImportIssue.invalidPDF }
         c.beginPDFPage(nil)
         c.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
         c.fill(CGRect(x: 190, y: 400, width: 200, height: 200))
         c.setFillColor(gray: 0, alpha: 1)
-        for (text, y) in [("Figure 1 shows a simple shape.", 700), ("Figure 1: Red square", 375), ("A closing paragraph.", 300)] {
+        for (text, y) in [("Figure 1 shows a simple shape.", 700), ("Figure 1: Red square", topCaption ? 619 : 375), ("A closing paragraph.", 300)] {
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]))
             c.textPosition = CGPoint(x: 120, y: y)
             CTLineDraw(line, c)
