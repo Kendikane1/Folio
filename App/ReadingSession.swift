@@ -37,6 +37,15 @@ final class ReadingSession: ObservableObject {
                 guard let self, self.restoreToken == token, !self.textMode else { return }
                 if self.view.bounds.width > 1 && self.view.scaleFactorForSizeToFit > 0 {
                     self.place()
+                    // PDFKit changes the scroll offset after the destination.
+                    // Ignore samples from the old viewport until layout catches up.
+                    let target = self.document?.page(at: self.position.index)
+                    for attempt in 0..<15 {
+                        if self.sampledPage == target { break }
+                        try? await Task.sleep(nanoseconds: 20_000_000)
+                        guard self.restoreToken == token, !self.textMode else { return }
+                        if attempt == 5, let target, !self.view.visiblePages.contains(target) { self.place() }
+                    }
                     self.ready = true
                     return
                 }
@@ -45,24 +54,29 @@ final class ReadingSession: ObservableObject {
     }
     private func place() {
         guard let page = document?.page(at: position.index) else { return }
-        view.autoScales = true
+        if !view.autoScales { view.autoScales = true }
         if position.zoom > 1.01 { view.scaleFactor = view.scaleFactorForSizeToFit * position.zoom }
         let bounds = page.bounds(for: .cropBox)
         let point = CGPoint(x: position.x ?? bounds.minX, y: position.y ?? bounds.maxY)
         view.go(to: PDFDestination(page: page, at: point))
     }
-    func sample() {
-        guard !textMode, ready, let document else { return }
+    private var sampledPage: PDFPage? {
         #if os(iOS)
         // On iPhone currentDestination can follow the lower edge of the viewport.
         // Restoring that point at the top advances the reader on every reopen.
-        guard view.window != nil, !view.bounds.isEmpty else { return }
+        guard view.window != nil, !view.bounds.isEmpty else { return nil }
         let top = CGPoint(x: view.bounds.midX, y: view.bounds.minY + min(8, view.bounds.height / 2))
-        guard let page = view.page(for: top, nearest: true) else { return }
+        return view.page(for: top, nearest: true)
+        #else
+        return view.currentDestination?.page
+        #endif
+    }
+    func sample() {
+        guard !textMode, ready, let document, let page = sampledPage else { return }
+        #if os(iOS)
         let point = view.convert(view.bounds.origin, to: page)
         #else
-        guard let destination = view.currentDestination, let page = destination.page else { return }
-        let point = destination.point
+        guard let point = view.currentDestination?.point else { return }
         #endif
         let index = document.index(for: page)
         guard (0..<document.pageCount).contains(index) else { return }
@@ -81,7 +95,7 @@ final class ReadingSession: ObservableObject {
         position = Position(index: index)
         view.clearSelection()
         selected = false
-        if !textMode { place() }
+        if !textMode { restore() }
     }
     func toggleMode() {
         sample()

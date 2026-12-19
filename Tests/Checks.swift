@@ -122,7 +122,13 @@ struct Checks {
         window.contentView = view.view
         window.contentView?.layoutSubtreeIfNeeded()
         view.restore()
+        view.go(1)
+        view.sample()
+        try expect(view.position.index == 1, "Do not sample page one over a pending Next page jump")
         try await Task.sleep(nanoseconds: 280_000_000)
+        view.sample()
+        try expect(view.position.index == 1 && view.view.visiblePages.contains(pdf.page(at: 1)!),
+                   "Complete a page jump requested during initial PDF layout")
         view.go(3)
         try await Task.sleep(nanoseconds: 220_000_000)
         view.sample()
@@ -574,6 +580,16 @@ struct Checks {
         try expect(runs.contains { $0.0?.contains(.stronglyEmphasized) == true } &&
                    runs.compactMap { $0.1?.absoluteString } == ["https://example.org/notes"] &&
                    parsed.blocks.last?.text == "Diagram", "Keep emphasis and HTTPS links, with local links and image URLs inactive")
+        var request = FileRequest()
+        for _ in 0..<2 {
+            request.present(documents: true)
+            request.present(documents: false)
+            try expect(request.presented && request.types.contains(.plainText) && !request.types.contains(.pdf),
+                       "Reopen Files for documents after dismissal and resist a competing PDF request")
+            request.presented = false
+        }
+        request.present(documents: false)
+        try expect(request.presented && request.types == [.pdf], "Return to the PDF picker after a document cancellation")
         let docsGroup = root.appendingPathComponent("document-group")
         try FileManager.default.createDirectory(at: docsGroup, withIntermediateDirectories: true)
         let docsFolder = root.appendingPathComponent("documents")

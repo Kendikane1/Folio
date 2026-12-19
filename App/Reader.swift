@@ -41,13 +41,15 @@ struct Reader: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if session.document == nil {
-                ContentUnavailableView("PDF unavailable", systemImage: "doc.badge.ellipsis", description: Text("Try importing the original file again."))
-            } else if session.textMode {
-                FlowPage(session: session, size: size, focus: focus, pdf: library.pdf(paper.id), selected: $selected, destination: $destination).id(page).id(focus)
-            } else {
-                PDFSurface(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            Group {
+                if session.document == nil {
+                    ContentUnavailableView("PDF unavailable", systemImage: "doc.badge.ellipsis", description: Text("Try importing the original file again."))
+                } else if session.textMode {
+                    FlowPage(session: session, size: size, focus: focus, pdf: library.pdf(paper.id), selected: $selected, destination: $destination).id(page).id(focus)
+                } else {
+                    PDFSurface(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }.readerBackGesture(enabled: selected == nil && !library.busy, leave: leave)
             Divider()
             controls
         }.background(background.ignoresSafeArea()).foregroundStyle(ink)
@@ -63,7 +65,6 @@ struct Reader: View {
             jump = false
             finish = false
         }
-        .readerBackGesture(enabled: selected == nil && !library.busy, leave: leave)
         .viewer($selected, pdf: library.pdf(paper.id)) { item in
             session.go(item.anchor)
             if session.textMode { session.toggleMode() }

@@ -15,6 +15,19 @@ struct FolioApp: App {
 }
 #endif
 
+// Keep the request's file types stable while the system sheet opens and closes.
+struct FileRequest {
+    var presented = false
+    private(set) var documents = false
+    var types: [UTType] { documents ? DocumentFormat.pickerTypes : [.pdf] }
+
+    mutating func present(documents: Bool) {
+        guard !presented else { return }
+        self.documents = documents
+        presented = true
+    }
+}
+
 struct Root: View {
     @EnvironmentObject var library: Library
     @Environment(\.colorScheme) private var scheme
@@ -22,7 +35,7 @@ struct Root: View {
     @State private var confirmation = false
     @State private var scope: LibraryScope = .all
     @State private var adding = false
-    @State private var choosing = false
+    @State private var files = FileRequest()
     @State private var afterDismiss = false
     @State private var details: Paper?
     @State private var management: ManagementPage?
@@ -38,7 +51,7 @@ struct Root: View {
                     Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
                 }
             } else if library.showingDocuments {
-                DocumentsView(choose: { choosing = true })
+                DocumentsView(choose: { files.present(documents: true) })
             } else {
                 Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
             }
@@ -69,7 +82,7 @@ struct Root: View {
             }
         }
         .sheet(isPresented: $adding, onDismiss: {
-            if afterDismiss { afterDismiss = false; choosing = true }
+            if afterDismiss { afterDismiss = false; files.present(documents: false) }
         }) {
             AddPaper(start: $start, choose: {
                 afterDismiss = true
@@ -88,11 +101,11 @@ struct Root: View {
         }
         // Keep a single picker at the root. A second importer on a child
         // view competes with the PDF importer for presentation.
-        .fileImporter(isPresented: $choosing,
-                      allowedContentTypes: library.showingDocuments ? DocumentFormat.pickerTypes : [.pdf]) { result in
+        .fileImporter(isPresented: $files.presented, allowedContentTypes: files.types,
+                      allowsMultipleSelection: false) { result in
             do {
-                let url = try result.get()
-                if library.showingDocuments {
+                guard let url = try result.get().first else { return }
+                if files.documents {
                     guard DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil else { throw DocumentIssue.type }
                     library.add(.local(url))
                 } else {
@@ -100,6 +113,8 @@ struct Root: View {
                     library.add(.local(url), start: start)
                 }
             } catch { library.error = error.localizedDescription }
+        } onCancellation: {
+            files.presented = false
         }
         .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }
@@ -110,7 +125,7 @@ struct Root: View {
         .onOpenURL { url in
             afterDismiss = false
             adding = false
-            choosing = false
+            files.presented = false
             details = nil
             management = nil
             if library.busy { incoming = url } else { handle(url) }

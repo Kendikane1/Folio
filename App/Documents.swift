@@ -35,7 +35,7 @@ struct DocumentsView: View {
                 }.accessibilityLabel("Import from Images")
                     .accessibilityHint("Select up to 20 pages in reading order")
                 Button { choose() } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
+                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Import document")
             }.padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
@@ -58,9 +58,11 @@ struct DocumentsView: View {
                 } description: {
                     Text("Choose a text file or select photos in page order. Documents stay off your main shelf and widgets.")
                 } actions: {
-                    Button("Choose from Files", action: choose)
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(Color.surface(scheme == .dark))
+                    Button(action: choose) {
+                        Text("Choose from Files").frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.surface(scheme == .dark))
                 }
             } else {
                 ScrollView {

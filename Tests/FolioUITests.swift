@@ -165,7 +165,10 @@ final class FolioUITests: XCTestCase {
         for label in ["Choose from Files", "Import document"] {
             let button = app.buttons[label]
             XCTAssertTrue(button.waitForExistence(timeout: 12))
-            button.tap()
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            button.press(forDuration: 0.12)
+            let browse = app.buttons["Browse"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 28))
             let cancel = app.buttons["Cancel"].firstMatch
             if !cancel.waitForExistence(timeout: 28) {
                 XCTFail("Files did not open from " + label)
@@ -173,10 +176,13 @@ final class FolioUITests: XCTestCase {
             }
             // Dismiss the Files sheet by its navigation area. During the
             // initial animation Cancel can share a hit target with More.
-            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
             top.press(forDuration: 0.15, thenDragTo: bottom)
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(browse.waitForNonExistence(timeout: 12))
             XCTAssertTrue(app.buttons["Import document"].isHittable)
         }
     }
@@ -192,9 +198,12 @@ final class FolioUITests: XCTestCase {
         resume.tap()
         let next = app.buttons["Next page"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
         next.tap()
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].waitForExistence(timeout: 5))
-        app.buttons["Read as text"].tap()
+        let textMode = app.buttons["Read as text"]
+        XCTAssertTrue(textMode.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        textMode.press(forDuration: 0.12)
         XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
         app.buttons["Appearance"].tap()
         let focus = app.switches["Focus"].firstMatch
