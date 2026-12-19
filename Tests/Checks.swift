@@ -395,7 +395,27 @@ struct Checks {
         let tip = try webBlocks("<article><p>Use this helper to inspect the current depth at each station.</p>\(snippet)</article>")
         try expect(tip.map(\.kind) == [.paragraph, .code] && (try? webBlocks("<main>\(snippet)</main>")) == nil,
                    "Accept explained code samples and reject code-only shells")
+        let chapters = (1...13).map { index in
+            """
+            <article><header><span class="chapter-label">Chapter \(index)</span><h2>Reach \(index)</h2></header>
+            <p>Station \(index)<a class="footnote" href="#fn-1">[1]</a>.</p></article>
+            """
+        }.joined()
+        let bookHTML = "<main>\(chapters)<article><h2>Unrelated</h2></article><div id='fn-1'>Note</div></main>"
+        let book = try Article.extract(Data(bookHTML.utf8), url: webURL)
+        let bookBlocks = try JSONDecoder().decode(Article.self, from: book.1).blocks
+        try expect(bookBlocks.map(\.text) == (1...13).flatMap { ["Reach \($0)", "Station \($0)."] },
+                   "Read all labelled chapters in order without adjacent cards or dangling footnotes")
+        let feed = try webBlocks("<main><article><p>Teaser</p></article><article><p>\(paragraph)</p></article></main>")
+        try expect(feed.map(\.text) == [String(paragraph.dropLast())], "Keep the main article in an ordinary feed")
         let extracted = try Article.extract(Data(markup.utf8), url: webURL)
+        let books = Library(folder: root.appendingPathComponent("books"), group: nil)
+        let partial = try books.store(extracted)
+        let complete = try books.store(book)
+        let repeated = try books.store(book)
+        try expect(partial.id != complete.id && repeated.id == complete.id && books.shelf.papers.count == 2 &&
+                   (try? Data(contentsOf: books.file(partial))) == extracted.1,
+                   "Keep older single-article snapshots intact and deduplicate repeat book imports")
         let article = try mixed.store(extracted)
         let offline = try JSONDecoder().decode(Article.self, from: Data(contentsOf: mixed.file(article)))
         try expect(article.title == "Water & light" && article.byline.contains("A. Author") && article.isArticle, "Parse article title and author")

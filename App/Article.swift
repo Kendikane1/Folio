@@ -65,7 +65,10 @@ struct Article: Codable {
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         let title = [parser.heading, parser.social, parser.title, site].first { !$0.isEmpty } ?? site
         let byline = parser.author.isEmpty ? site : "\(parser.author.prefix(160)) · \(site)"
-        let key = "article:" + Data(SHA256.hash(data: Data(source.absoluteString.utf8))).base64EncodedString()
+        // A saved single chapter can have highlights at unrelated block indices.
+        // Keep it intact when the same link now imports a complete book.
+        let prefix = parser.isBook ? "article:book:" : "article:"
+        let key = prefix + Data(SHA256.hash(data: Data(source.absoluteString.utf8))).base64EncodedString()
         var paper = Paper(title: String(title.prefix(500)), byline: byline, hash: key, count: body.blocks.count)
         paper.source = source
         paper.minutes = max(1, (words + 219) / 220)
@@ -79,6 +82,8 @@ private final class ArticleParser {
     var heading = "", social = "", title = "", author = ""
     var body: Node?, main: Node?, content: Node?
     var articles: [Node] = []
+    var chapters: [Node] = []
+    var isBook = false
     var nodes = 0
     var art: [ArticleArt] = []
     var figureURL: URL?
@@ -122,6 +127,15 @@ private final class ArticleParser {
         switch name(node) {
         case "body": body = node
         case "article": if articles.count < 12 { articles.append(node) }
+        case "header":
+            if let article = node.pointee.parent, article.pointee.type == XML_ELEMENT_NODE, name(article) == "article" {
+                children(node) { label in
+                    guard label.pointee.type == XML_ELEMENT_NODE,
+                          prop(label, "class")?.split(separator: " ").contains("chapter-label") == true,
+                          !ignored(label), chapters.last != article else { return }
+                    chapters.append(article)
+                }
+            }
         case "main": main = node
         case "h1": if heading.isEmpty { heading = plain(node) }
         case "title": if title.isEmpty { title = plain(node) }
@@ -138,10 +152,14 @@ private final class ArticleParser {
         try children(node, scan)
     }
     func read() throws -> Article {
-        guard let root = content ?? articles.max(by: { plain($0).count < plain($1).count }) ?? main ?? body else {
-            throw ImportIssue.article
-        }
-        try collect(root)
+        // A feed can also have sibling articles. Only join explicitly labelled chapters.
+        if content == nil, chapters.count > 1,
+           chapters.allSatisfy({ $0.pointee.parent == chapters[0].pointee.parent }) {
+            isBook = true
+            for chapter in chapters { try collect(chapter) }
+        } else if let root = content ?? articles.max(by: { plain($0).count < plain($1).count }) ?? main ?? body {
+            try collect(root)
+        } else { throw ImportIssue.article }
         if source == nil { return Article(blocks: blocks) }
         let originalCount = blocks.count
         if let i = blocks.firstIndex(where: { $0.kind == .heading && $0.text == heading }), i < 4 {
@@ -295,6 +313,8 @@ private final class ArticleParser {
                 }
             }
             if tag == "br" || tag == "p" || tag == "li" { text += "\n" }
+            if isBook, tag == "a", prop(item, "href")?.hasPrefix("#fn-") == true,
+               prop(item, "class")?.split(separator: " ").contains("footnote") == true { return }
             if tag == "a", let path = prop(item, "href"), !path.hasPrefix("#"),
                let dest = URL(string: path, relativeTo: source)?.absoluteURL, dest.scheme == "https",
                dest.host != nil, dest.user == nil, dest.password == nil, links.count < 32 {
