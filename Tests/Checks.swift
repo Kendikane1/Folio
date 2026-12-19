@@ -45,7 +45,10 @@ struct Checks {
             try expect(error == nil && db.pendingDocuments == 1 && db.pending == 0, "Route shared post URL to Documents")
             db.showingDocuments = true
             db.receive(documents: true)
-            while db.busy { try await Task.sleep(nanoseconds: 100_000_000) }
+            while db.busy {
+                if db.lookupRequested { db.decideLookup(args.contains("--allow-public-lookup")) }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
             if let error = db.error { print(error) }
             let saved = Library(folder: local, group: group)
             guard let item = saved.shelf.documents.first else { throw PageIssue.unavailable }
@@ -737,6 +740,51 @@ struct Checks {
                    (try? post.pages(in: "Sign in")) == nil, "Reject incomplete, untrusted and unavailable photo sets")
         try expect(PhotoPost("https://x.com.example.org/reader/status/123") == nil &&
                    PhotoPost("Notes\nhttps://x.com/reader/status/123") == nil, "Keep non-post input out of the photo importer")
+        let xJSON = #"""
+        {"tweet":{"id":"123","author":{"name":"River Lab","screen_name":"reader"},
+          "article":{"title":"  Measuring the tide  ","preview_text":"Only a preview",
+          "content":{"blocks":[
+            {"type":"header-two","text":"At dawn"},
+            {"type":"unstyled","text":"🌊 Notes here","entityRanges":[{"key":1,"offset":3,"length":5},{"key":2,"offset":9,"length":4}]},
+            {"type":"atomic","text":" ","entityRanges":[{"key":3,"offset":0,"length":1}]},
+            {"type":"unordered-list-item","text":"West bank"},
+            {"type":"ordered-list-item","text":"Record the depth"},
+            {"type":"blockquote","text":"At dusk"}],
+            "entityMap":[
+              {"key":"1","value":{"type":"LINK","data":{"url":"https://example.org/notes"}}},
+              {"key":"2","value":{"type":"LINK","data":{"url":"javascript:alert(1)"}}},
+              {"key":"3","value":{"type":"MEDIA","data":{"mediaItems":[{"mediaId":"a"},{"mediaId":"b"}]}}}]},
+          "media_entities":[
+            {"media_id":"b","media_info":{"original_img_url":"https://pbs.twimg.com.example.org/media/b.png"}},
+            {"media_id":"a","media_info":{"original_img_url":"https://pbs.twimg.com/media/a.png"}}]}}}
+        """#
+        let entry = try post.lookup(Data(xJSON.utf8))
+        guard let writing = entry.article else { throw PageIssue.unavailable }
+        let (xPaper, xBody, xArt) = try post.articleBlocks(writing, author: entry.author)
+        try expect(xPaper.title == "Measuring the tide" && xPaper.source == post.url && xPaper.postID == post.id &&
+                   xPaper.isArticle && xPaper.document == nil && xBody.blocks.map(\.kind) == [.heading,.paragraph,.list,.paragraph,.quote] &&
+                   xBody.blocks[3].text == "1. Record the depth", "Keep X article structure and omit card previews")
+        try expect(xBody.blocks[1].links.map(\.text) == ["Notes"] && xArt.count == 1 &&
+                   xArt.first?.anchor == 2 && xArt.first?.remote?.lastPathComponent == "a.png",
+                   "Resolve UTF-16 links and inline media while rejecting untrusted destinations")
+        try expect((try? post.lookup(Data(xJSON.replacingOccurrences(of: "123", with: "234").utf8))) == nil &&
+                   (try? post.lookup(Data(xJSON.replacingOccurrences(of: "content", with: "missing").utf8))) == nil,
+                   "Reject unrelated post IDs and preview-only X articles")
+        let photoData = #"{"type":"photo","url":"https://pbs.twimg.com/media/page.png?name=orig"}"#
+        let galleryJSON = #"{"tweet":{"id":"123","author":{"name":"R","screen_name":"reader"},"media":{"all":[\#(photoData)],"photos":[\#(photoData)]}}}"#
+        let galleryPost = try post.lookup(Data(galleryJSON.utf8))
+        let partialGallery = galleryJSON.replacingOccurrences(of: #""all":["#, with: #""all":[\#(photoData),"#)
+        try expect(try galleryPost.photos().map(\.absoluteString) == ["https://pbs.twimg.com/media/page.png"] &&
+                   (try? post.lookup(Data(partialGallery.utf8)).photos()) == nil,
+                   "Accept a complete public photo fallback and reject partial sets")
+        let postShelf = Library(folder: root.appendingPathComponent("saved-posts"), group: nil)
+        let savedX = try postShelf.store((xPaper, try JSONEncoder().encode(xBody)))
+        postShelf.archive(savedX.id)
+        postShelf.showingDocuments = true
+        postShelf.add(.markdown("https://x.com/reader/status/123?s=46"), fromClipboard: true)
+        for _ in 0..<100 where postShelf.busy { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(postShelf.reader?.id == savedX.id && !postShelf.showingDocuments && !postShelf.lookupRequested &&
+                   postShelf.shelf.active.count == 1, "Reopen an archived X article from a pasted post link offline")
         let fixtures = try ["First chapter", "Second chapter"].map { text -> Data in
             guard let ctx = CGContext(data: nil, width: 640, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)

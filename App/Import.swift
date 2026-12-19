@@ -60,7 +60,8 @@ struct Citation {
 enum Intake {
     case photos([PhotosPickerItem]), sharedImages(URL)
     case local(URL), remote(PaperLink), sharedDocument(URL), markdown(String)
-    func prepare(progress: ImageDocument.Progress = { _, _ in }) async throws -> (Paper, Data) {
+    func prepare(progress: ImageDocument.Progress = { _, _ in },
+                 allowLookup: PhotoPost.Permission? = nil) async throws -> (Paper, Data) {
         switch self {
         case .photos(let items):
             return try await ImageDocument.prepare(count: items.count, progress: progress) { index in
@@ -75,7 +76,7 @@ enum Intake {
             }
         case .markdown(let text):
             guard text.utf8.count <= SharedDocument.limit else { throw DocumentIssue.size }
-            if let post = PhotoPost(text) { return try await post.prepare(progress: progress) }
+            if let post = PhotoPost(text) { return try await post.prepare(progress: progress, allowLookup: allowLookup) }
             let file = SharedDocument(name: "Pasted Markdown.md", format: .md, data: Data(text.utf8))
             let (parsed, data) = try DocumentText.prepare(file)
             var paper = parsed
@@ -97,7 +98,7 @@ enum Intake {
             let name = url.deletingPathExtension().lastPathComponent
             return try Self.inspect(Transfer.read(url), fallback: UUID(uuidString: name) == nil ? name : "Imported paper")
         case .remote(let link):
-            if let post = PhotoPost(link.pdf.absoluteString) { return try await post.prepare(progress: progress) }
+            if let post = PhotoPost(link.pdf.absoluteString) { return try await post.prepare(progress: progress, allowLookup: allowLookup) }
             async let metadata = Self.citation(link.abstractURL)
             let (data, response) = try await Self.download(link.pdf, pdf: true)
             let isPDF = data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil

@@ -56,7 +56,18 @@ struct Root: View {
             } else {
                 Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
             }
-            if library.busy {
+            if library.lookupRequested {
+                Color.black.opacity(0.3).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Text("Look up this X post?").font(.headline)
+                    Text("X didn’t include the full post. Folio can send its public post ID to FxTwitter, a third-party service. Your clipboard text and tracking parameters stay private.")
+                        .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Button("Allow for public posts") { library.decideLookup(true, remember: true) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Allow once") { library.decideLookup(true) }
+                    Button("Cancel", role: .cancel) { library.decideLookup(false) }
+                }.padding(24).frame(maxWidth: 360).background(.regularMaterial, in: .rect(cornerRadius: 24)).padding()
+            } else if library.busy {
                 Color.black.opacity(0.2).ignoresSafeArea()
                 VStack(spacing: 18) {
                     ProgressView()
@@ -229,6 +240,9 @@ struct Bookshelf: View {
                 Button { library.showingDocuments = true } label: { Label("Documents", systemImage: "doc.text") }
                 Button { management = .archive } label: { Label("Archive", systemImage: "archivebox") }
                 Button { management = .storage } label: { Label("Storage", systemImage: "internaldrive") }
+                if library.remembersLookup {
+                    Button("Forget FxTwitter permission") { library.decideLookup(false, remember: true) }
+                }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
             }.accessibilityLabel("Library options")

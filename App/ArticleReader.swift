@@ -270,13 +270,14 @@ struct ArticleReader: View {
         Task {
             defer { fetching = false }
             do {
-                let result = try await Intake.remote(PaperLink(source.absoluteString)).prepare()
+                let result = try await Intake.remote(PaperLink(source.absoluteString)).prepare(allowLookup: library.allowLookup)
                 let saved = try library.addFigures(result, to: paper)
                 pictures = Dictionary(grouping: saved, by: \.anchor)
                 figures = saved
                 legacy = false
                 showFigures = true
-            } catch { refreshIssue = error.localizedDescription }
+            } catch is CancellationError { return }
+            catch { refreshIssue = error.localizedDescription }
         }
     }
 

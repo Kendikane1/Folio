@@ -193,6 +193,32 @@ final class Library: ObservableObject {
         try smaller.write(to: path, options: .atomic)
     }
 
+    @Published private(set) var lookupRequested = false
+    @Published private(set) var remembersLookup = UserDefaults.standard.bool(forKey: "allowPublicPostLookup")
+    private var lookupDecision: CheckedContinuation<Bool, Never>?
+
+    func allowLookup() async throws {
+        try Task.checkCancellation()
+        if remembersLookup { return }
+        guard lookupDecision == nil else { throw CancellationError() }
+        let allowed = await withCheckedContinuation { decision in
+            lookupDecision = decision
+            lookupRequested = true
+        }
+        guard allowed else { throw CancellationError() }
+    }
+
+    func decideLookup(_ allow: Bool, remember: Bool = false) {
+        if remember {
+            remembersLookup = allow
+            UserDefaults.standard.set(allow, forKey: "allowPublicPostLookup")
+        }
+        lookupRequested = false
+        let decision = lookupDecision
+        lookupDecision = nil
+        decision?.resume(returning: allow)
+    }
+
     private func importItem(_ input: Intake) async throws -> Paper {
         let post: PhotoPost?
         switch input {
@@ -202,14 +228,15 @@ final class Library: ObservableObject {
         }
         if let post {
             expireArchive()
-            for item in shelf.papers where item.document == .folioscan {
+            for item in shelf.papers where item.document == .folioscan || (item.isArticle && item.postID != nil) {
                 if let known = item.postID {
                     guard known == post.id else { continue }
                 } else if !item.byline.hasPrefix("X ·") { continue }
                 // Older copies only recorded the URL inside the offline book.
                 let path = file(item)
                 let saved = await Task.detached {
-                    (try? ImageDocument.load(path))?.post.flatMap { PhotoPost($0.absoluteString)?.id }
+                    if item.isArticle, FileManager.default.isReadableFile(atPath: path.path) { return item.postID }
+                    return (try? ImageDocument.load(path))?.post.flatMap { PhotoPost($0.absoluteString)?.id }
                 }.value
                 try Task.checkCancellation()
                 guard saved == post.id, paper(item.id)?.layoutID == item.layoutID else { continue }
@@ -218,7 +245,7 @@ final class Library: ObservableObject {
                 return copy
             }
         }
-        let result = try await input.prepare(progress: progress)
+        let result = try await input.prepare(progress: progress, allowLookup: allowLookup)
         try Task.checkCancellation()
         return try store(result)
     }
@@ -362,10 +389,12 @@ final class Library: ObservableObject {
                 } else if start && (!fromClipboard || (showingDocuments && reader == nil)) {
                     open(paper.id)
                 }
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
     func cancel() {
+        if lookupRequested { decideLookup(false) }
         if pasteToken != nil {
             transfer?.cancel()
             endTransfer()
@@ -405,11 +434,12 @@ final class Library: ObservableObject {
                     default: input = .remote(try PaperLink(String(contentsOf: item, encoding: .utf8)))
                     }
                     let saved = try await importItem(input)
-                    if documents && items.count == 1 && saved.document == .folioscan {
+                    if documents && items.count == 1 && (saved.document == .folioscan || saved.isArticle) {
                         open(saved.id)
                     }
                     try FileManager.default.removeItem(at: item)
-                } catch { if !Task.isCancelled { failures.append(error.localizedDescription) } }
+                } catch is CancellationError { break }
+                catch { if !Task.isCancelled { failures.append(error.localizedDescription) } }
                 if Task.isCancelled { break }
             }
             if let issue = failures.first { self.error = "Kept \(failures.count) shared item(s) for retry. " + issue }

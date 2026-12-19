@@ -179,7 +179,7 @@ enum PageIssue: LocalizedError {
     static let maxFile = 24_000_000
     var errorDescription: String? {
         switch self {
-        case .unavailable: return "X didn’t provide a complete public photo set. Save the pages to Photos and select them in order in Documents."
+        case .unavailable: return "Couldn’t retrieve a public X article or complete photo set. Copy the original post link, paste the text, or choose saved photos in Documents."
         case .unreadable: return "A page could not be read. Check the images or try saving the pages to Photos."
         case .limit: return "Choose 1–20 images, up to 24 MB each and 100 MB total."
         }
@@ -194,7 +194,7 @@ struct PhotoPost {
         guard let input = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               input.scheme?.lowercased() == "https", input.port == nil, input.user == nil, input.password == nil,
               ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(input.host?.lowercased() ?? ""),
-              let match = input.path.wholeMatch(of: #/\/([a-zA-Z0-9_]{1,15}|i\/web)\/status\/([0-9]{1,22})(?:\/photo\/[0-9]+)?\/?/#),
+              let match = input.path.wholeMatch(of: #/\/([a-zA-Z0-9_]{1,15}|i\/web)\/status\/([0-9]{1,22})(?:\/photo\/[0-9]+|\/article)?\/?/#),
               let canonical = URL(string: "https://x.com/\(match.1)/status/\(match.2)") else { return nil }
         id = String(match.2)
         url = canonical

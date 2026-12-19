@@ -100,7 +100,7 @@ struct DocumentsView: View {
                     .background(.secondary.opacity(0.08))
             }
             HStack(spacing: 12) {
-                Text("Paste Markdown or a public X photo link.")
+                Text("Paste Markdown or a public X post link.")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -112,7 +112,7 @@ struct DocumentsView: View {
                 .disabled(library.busy)
                 .accessibilityIdentifier("pasteDocument")
                 .foregroundStyle(Color.surface(scheme == .dark))
-                .accessibilityHint("Import a public X photo post or save copied text as Markdown")
+                .accessibilityHint("Import an X article or photo post, or save copied text as Markdown")
             }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .foregroundStyle(Color.ink(scheme == .dark))

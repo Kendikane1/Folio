@@ -112,6 +112,10 @@ Choose a public X photo post with clearly legible text on every page. Set `POST_
 Tests/check.sh --photo-post "$POST_URL" "$PAGE_COUNT"
 ```
 
+If X omits the image list, you can opt in to the same public lookup as the app by placing `--allow-public-lookup` before `--photo-post`. This sends the public post ID to FxTwitter, which also sees your IP address. The default command only contacts X and its media host.
+
+To check a written X Article, paste the original public post URL in **Documents**. If prompted, cancel once and check that no item appeared. Paste again and choose **Allow once**. Check the title, author, heading order, link destinations and image positions against the original. Reopen Folio offline and paste the same URL again. The saved copy should open from Articles without a new prompt or duplicate. The offline suite uses a synthetic article with an emoji before a link, an untrusted media host, a preview with no full text and an archived copy.
+
 [One live run](results/image-documents-live.txt) used an eight-image post with two-column text and charts. The check passes an item provider containing the URL to the share receiver, imports the pending item, reopens the library and decodes each page image. All eight pages contained recognised text. Word counts are whitespace-delimited OCR output. The 21 crops are automatically selected regions and may include ordinary text. No transcription accuracy, chart coverage or numeric fidelity was measured. The source images and transcript are excluded from the repository. This procedure can be repeated with other public posts. Availability and page markup can change.
 
 ### iPhone checks
