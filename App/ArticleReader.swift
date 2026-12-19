@@ -59,11 +59,9 @@ struct ArticleReader: View {
                     } else {
                         ShareLink(item: library.file(paper)) { Label("Share original", systemImage: "square.and.arrow.up") }
                     }
-                    if paper.document != nil {
-                        Button { save(); library.refreshDocument(paper.id) } label: {
-                            Label("Refresh formatting", systemImage: "arrow.clockwise")
-                        }
-                    }
+                    Button { save(); library.refreshReader(paper.id) } label: {
+                        Label("Refresh formatting", systemImage: "arrow.clockwise")
+                    }.disabled(fetching || library.busy)
                     Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                     Button { finishing = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
                 } label: { icon("ellipsis.circle") }.accessibilityLabel("Reading options")

@@ -195,7 +195,8 @@ final class FolioUITests: XCTestCase {
         app.launch()
         let resume = app.buttons["currentPaper"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        resume.tap()
+        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        resume.press(forDuration: 0.12)
         let next = app.buttons["Next page"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -205,13 +206,23 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(textMode.wait(for: \.isHittable, toEqual: true, timeout: 5))
         textMode.press(forDuration: 0.12)
         XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
+        app.buttons["Reading options"].tap()
+        app.buttons["Refresh formatting"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["formattingConfirmation"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].exists)
         app.buttons["Appearance"].tap()
         let focus = app.switches["Focus"].firstMatch
         XCTAssertTrue(focus.waitForExistence(timeout: 5))
+        XCTAssertTrue(focus.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // The accessible switch can span the label and the space before the control.
+        let control = focus.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -min(24, focus.frame.width / 2), dy: 0))
         let oldValue = focus.value as? String
-        focus.tap()
+        XCTAssertNotNil(oldValue)
+        control.press(forDuration: 0.12)
         XCTAssertNotEqual(focus.value as? String, oldValue)
-        focus.tap()
+        control.press(forDuration: 0.12)
         XCTAssertEqual(focus.value as? String, oldValue)
         let styleTitle = app.staticTexts["Reading style"]
         let grab = styleTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -234,7 +245,8 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.textFields["Article link, PDF link or arXiv ID"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
-        resume.tap()
+        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        resume.press(forDuration: 0.12)
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].waitForExistence(timeout: 5))
     }
 }

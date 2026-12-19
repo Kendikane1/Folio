@@ -21,7 +21,25 @@ enum PageArt {
             return Flow.Line(text: text, box: box)
         }
         guard lines.count <= 2500, lines.reduce(0, { $0 + $1.text.utf16.count }) >= count * 3 / 4 else { return [] }
-        return lines
+        // Check coverage before removing invisible metadata. The payload can
+        // account for most of a page, which would otherwise force raw fallback.
+        return visibleLines(lines)
+    }
+
+    static func visibleLines(_ lines: [Flow.Line]) -> [Flow.Line] {
+        let markers = lines.filter { $0.text.contains("<latexit") }
+        guard !markers.isEmpty else { return lines }
+        let origins = markers.filter { $0.height < 1 && $0.text.contains("sha1_base64") }.map(\.box)
+        return lines.compactMap { line in
+            let text = Flow.visibleText(line.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            // A clipped diagram can still contribute its short labels. Only
+            // suppress labels paired with an invisible marker at their baseline.
+            if text.count < 40, !text.contains(" "), origins.contains(where: {
+                abs($0.minX - line.box.minX) < 2 && abs($0.midY - line.box.minY) < 3
+            }) { return nil }
+            return Flow.Line(text: text, box: line.box)
+        }
     }
 
     // PDFKit selection boxes and drawPDFPage both use the unrotated page.
@@ -66,7 +84,21 @@ enum PageArt {
             result += Flow.blocks(chunk.joined(separator: "\n"), pageNumber: index + 1).map(Passage.prose)
             chunk.removeAll()
         }
-        for i in rows.indices {
+        // PDFKit can alternate columns underneath a spanning illustration.
+        // Keep the caption first and preserve the original order within each column.
+        var order = Array(rows.indices)
+        if layout.transform.isIdentity,
+           let last = placements.filter({ ($0.figure.region?.width ?? 0) > layout.crop.width * 0.6 })
+               .flatMap(\.lines).max() {
+            let tail = order.dropFirst(last + 1)
+            let mid = layout.crop.midX
+            let left = tail.filter { rows[$0].box.maxX <= mid }
+            let right = tail.filter { rows[$0].box.minX >= mid }
+            if left.count >= 4, right.count >= 4, left.count + right.count == tail.count {
+                order = Array(order.prefix(last + 1)) + left + right
+            }
+        }
+        for i in order {
             if let item = placements.first(where: { $0.lines.contains(i) }) {
                 if item.lines.min() == i { flush(); result.append(.illustration(item.figure)) }
             } else if keep?.contains(rows[i].text) != false { chunk.append(rows[i].text) }
@@ -95,11 +127,17 @@ enum PageArt {
         let columns = rows.filter { $0.text.count >= 28 && $0.box.width < crop.width * 0.49 }
         let split = columns.filter { $0.box.maxX < crop.midX + 2 }.count >= 4 &&
             columns.filter { $0.box.minX > crop.midX - 2 }.count >= 4
+        lazy var margins = Flow.margins(page, index: index)
         for i in starts.prefix(12) {
             let first = rows[i]
             let h = first.height
             guard h > 3 && h < 36 else { continue }
-            let single = split && (first.box.maxX < crop.midX || first.box.minX > crop.midX)
+            // A full-width caption can break into two runs at the column gutter.
+            let spansGutter = split && first.box.maxX <= crop.midX && rows.contains {
+                $0.box.maxX > crop.midX && abs($0.box.minX - first.box.maxX) < h * 0.6 &&
+                    abs($0.box.midY - first.box.midY) < h * 0.32
+            }
+            let single = split && !spansGutter && (first.box.maxX < crop.midX || first.box.minX > crop.midX)
             let left = single && first.box.minX > crop.midX ? crop.midX : crop.minX
             let right = single && first.box.maxX < crop.midX ? crop.midX : crop.maxX
             var ids = baseline(first, left: left, right: right)
@@ -130,7 +168,13 @@ enum PageArt {
                          (line.text.count >= 12 && line.text.hasSuffix(".") && (!above || line.height >= h * 0.9)))
                 }
                 let near = above ? edge : (boundaries.map { $0.box.maxY }.max() ?? crop.minY) + 2
-                let far = above ? (boundaries.map { $0.box.minY }.min() ?? crop.maxY) - 2 : edge
+                var far = above ? (boundaries.map { $0.box.minY }.min() ?? crop.maxY) - 2 : edge
+                if above && far > crop.maxY - crop.height * 0.1 {
+                    for row in rows where row.box.minY > crop.maxY - crop.height * 0.1 &&
+                        row.box.maxX > left && row.box.minX < right && margins.contains(Flow.marginKey(row.text)) {
+                        far = min(far, row.box.minY - row.height * 0.75)
+                    }
+                }
                 guard far - near > 40 else { return nil }
                 let area = CGRect(x: left, y: near, width: right - left, height: far - near)
                 guard let ink = ink(page, inside: area.applying(transform.inverted())) else { return nil }

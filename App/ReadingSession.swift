@@ -111,7 +111,7 @@ final class ReadingSession: ObservableObject {
             let selections = lines.filter { $0.pages.contains(page) }
             let rects = selections.map { $0.bounds(for: page) }.filter { !$0.isEmpty && !$0.isInfinite }
             guard !rects.isEmpty else { continue }
-            let text = selections.compactMap(\.string).joined(separator: " ")
+            let text = Flow.visibleText(selections.compactMap(\.string).joined(separator: " "))
             let mark = Mark(text: text, index: document.index(for: page), rects: rects)
             if !marks.contains(where: { $0.index == mark.index && $0.rects == rects }) {
                 render(mark)
@@ -157,13 +157,21 @@ enum Flow {
             text.range(of: #"^\d{1,2}(?:\.\d{1,2})*\.?\s+[A-Z][^.!?]+$"#, options: .regularExpression) != nil
     }
 
+    // LaTeXiT embeds editable source next to the visible artwork. PDFKit
+    // exposes it as text even when no line geometry is available.
+    static func visibleText(_ text: String) -> String {
+        guard text.contains("<latexit") else { return text }
+        return text.replacingOccurrences(of: #"<latexit\s+sha1_base64\s*=[^<>]*>[^<]*</latexit\s*>"#,
+                                         with: " ", options: .regularExpression)
+    }
+
     static func blocks(_ string: String, pageNumber: Int? = nil) -> [String] {
         var result: [String] = []
         var current = ""
         func flush() {
             if !current.isEmpty { result.append(current); current = "" }
         }
-        let lines = string.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        let lines = visibleText(string).components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
         let typical = lines.map(\.count).sorted().dropFirst(lines.count * 3 / 4).first ?? 0
         for (index, line) in lines.enumerated() {
             if line.isEmpty { flush(); continue }

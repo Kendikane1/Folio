@@ -223,6 +223,19 @@ final class Library: ObservableObject {
         return try store(result)
     }
 
+    func refreshReader(_ id: UUID) {
+        guard !busy, reader?.id == id, let item = paper(id), item.archivedAt == nil else { return }
+        if item.document != nil { refreshDocument(id); return }
+        // Reopen the offline snapshot using the position just saved by the
+        // reader. A formatting refresh never replaces a PDF or fetches a URL.
+        guard FileManager.default.isReadableFile(atPath: file(item).path) else {
+            error = ImportIssue.storage.localizedDescription
+            return
+        }
+        reader = item
+        refreshed = UUID()
+    }
+
     func refreshDocument(_ id: UUID) {
         guard writable, !busy, let item = paper(id), let format = item.document, item.archivedAt == nil else { return }
         busy = true

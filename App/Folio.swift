@@ -47,8 +47,9 @@ struct Root: View {
             if let paper = library.reader {
                 if paper.isArticle || paper.document != nil {
                     ArticleReader(paper: paper, source: paper.source).id(paper.layoutID ?? paper.id)
+                        .id(paper.isArticle ? library.refreshed : nil)
                 } else {
-                    Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id)
+                    Reader(paper: paper, url: library.pdf(paper.id)).id(paper.id).id(library.refreshed)
                 }
             } else if library.showingDocuments {
                 DocumentsView(choose: { files.present(documents: true) })

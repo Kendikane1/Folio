@@ -110,6 +110,9 @@ struct Reader: View {
                 Button { session.toggleMode() } label: {
                     Label(session.textMode ? "Show original PDF" : "Read as text", systemImage: session.textMode ? "doc" : "text.alignleft")
                 }
+                Button { save(); library.refreshReader(paper.id) } label: {
+                    Label("Refresh formatting", systemImage: "arrow.clockwise")
+                }
                 Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
                 Button { showMarks = true } label: { Label("Highlights (\(session.marks.count))", systemImage: "highlighter") }
                 Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }

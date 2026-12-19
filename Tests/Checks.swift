@@ -145,6 +145,14 @@ struct Checks {
         func row(_ text: String, _ y: CGFloat, _ height: CGFloat = 10) -> Flow.Line {
             Flow.Line(text: text, box: CGRect(x: 50, y: y, width: 450, height: height))
         }
+        let payload = #"<latexit sha1_base64="abc=">AAAB+/=="# + "\n</latexit>"
+        let visible = PageArt.visibleLines([row("Diagramlabel", 615), row(payload + payload, 615, 0),
+                                           row("The visible text survives.", 603), row("Diagramlabel", 500)])
+        try expect(visible.map(\.text) == ["The visible text survives.", "Diagramlabel"],
+                   "Remove hidden LaTeXiT runs and their clipped labels only at matching coordinates")
+        try expect(Flow.blocks("Before\(payload)\(payload)after").first?.split(separator: " ") == ["Before","after"] &&
+                   Flow.visibleText("a < b and <latexit> prose") == "a < b and <latexit> prose",
+                   "Keep surrounding prose in raw PDF fallback without exposing encoded source")
         let crop = CGRect(x: 0, y: 0, width: 612, height: 792)
         let rows = [
             row("A running title   12", 750), row("A short paper on the shape of river bends", 670, 18),
@@ -238,6 +246,10 @@ struct Checks {
             $0.save(paper.id, view.position, text: false)
             $0.papers[0].marks = view.marks
         }
+        library.refreshReader(paper.id)
+        try expect(library.refreshed != nil && library.reader?.position == view.position &&
+                   library.reader?.marks == view.marks && (try? Data(contentsOf: library.pdf(paper.id))) == prepared.1,
+                   "Refresh a PDF locally without changing its bytes, position or highlights")
         let again = Library(folder: local, group: group)
         try expect(again.shelf == library.shelf && again.shelf.current?.position.index == 3, "Disk round trip")
         guard let item = Bridge.snapshot(at: group) else { throw ImportIssue.group }
@@ -463,6 +475,11 @@ struct Checks {
         try expect(snapshot?.fraction == 0.43 && snapshot?.compactProgress == "43% read", "Article widget shows percentage")
         reopened.handleWidget(Bridge.resumeURL)
         try expect(reopened.reader?.position.textFraction == 0.43 && reopened.reader?.marks.first?.index == 2, "Resume article with highlights from widget")
+        let savedArticle = try Data(contentsOf: reopened.file(article))
+        reopened.refreshReader(article.id)
+        try expect(reopened.refreshed != nil && reopened.reader == reopened.paper(article.id) &&
+                   (try? Data(contentsOf: reopened.file(article))) == savedArticle,
+                   "Reopen the same offline article with its saved progress and annotations")
         let duplicate = try Article.extract(Data(markup.utf8), url: URL(string: "https://example.net/posts/river")!)
         try expect(try reopened.store(duplicate).position.textFraction == 0.43 && reopened.shelf.papers.count == 2, "Ignore URL fragments when deduplicating")
         let beforeArchiving = reopened.paper(article.id)
