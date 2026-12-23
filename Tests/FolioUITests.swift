@@ -98,6 +98,15 @@ final class FolioUITests: XCTestCase {
         add(sample)
     }
 
+    @MainActor private func openMenu(_ button: XCUIElement, showing item: XCUIElement, timeout: TimeInterval) {
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        button.tap()
+        // A tap during a launch transition can be lost. Never toggle an open menu.
+        if !item.waitForExistence(timeout: 3), button.isHittable, !item.exists { button.tap() }
+        XCTAssertTrue(item.waitForExistence(timeout: timeout))
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    }
+
     @MainActor func testImageDocument() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -124,11 +133,17 @@ final class FolioUITests: XCTestCase {
         app.launch()
         let renamed = app.buttons["Options for Chapters revised"]
         XCTAssertTrue(renamed.waitForExistence(timeout: 15))
-        renamed.tap()
         let refresh = app.buttons["Refresh formatting"]
-        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        openMenu(renamed, showing: refresh, timeout: 5)
+        let confirmation = app.descendants(matching: .any)["formattingConfirmation"]
+        XCTAssertFalse(confirmation.exists)
         refresh.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["formattingConfirmation"].waitForExistence(timeout: 50))
+        // Observe the short-lived success label immediately. Retry only a missed
+        // selection, never an OCR job that already dismissed the menu.
+        let confirmed = confirmation.exists || confirmation.waitForExistence(timeout: 2)
+        if !confirmed, refresh.exists, refresh.isHittable { refresh.tap() }
+        XCTAssertTrue(confirmed || confirmation.waitForExistence(timeout: 50))
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5))
         let document = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH %@", "Chapters revised", "Options for")).firstMatch
         XCTAssertTrue(document.waitForExistence(timeout: 20))
         document.tap()
@@ -155,12 +170,9 @@ final class FolioUITests: XCTestCase {
         app.launch()
         let options = app.buttons["Library options"]
         XCTAssertTrue(options.waitForExistence(timeout: 40))
-        XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        options.press(forDuration: 0.2)
         let documents = app.buttons["Documents"]
-        XCTAssertTrue(documents.waitForExistence(timeout: 10))
-        XCTAssertTrue(documents.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        documents.press(forDuration: 0.2)
+        openMenu(options, showing: documents, timeout: 10)
+        documents.tap()
         if !app.buttons["Import document"].waitForExistence(timeout: 4), documents.isHittable {
             documents.tap()
         }
@@ -176,13 +188,9 @@ final class FolioUITests: XCTestCase {
                 XCTFail("Files did not open from " + label)
                 return
             }
-            // Stay in the title row. The navigation bar can include Search,
-            // so a drag from the midpoint can activate the keyboard.
-            let bar = app.navigationBars.firstMatch
-            XCTAssertTrue(bar.waitForExistence(timeout: 5))
-            let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
-            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
-            top.press(forDuration: 0.15, thenDragTo: bottom)
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            cancel.tap()
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 12))
             XCTAssertTrue(browse.waitForNonExistence(timeout: 12))
             XCTAssertTrue(app.buttons["Import document"].isHittable)
