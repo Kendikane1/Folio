@@ -143,8 +143,11 @@ struct Root: View {
                 library.add(.remote(link), start: start)
             }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $discovering) {
-            DiscoverView(client: discovery).environmentObject(library).presentationDragIndicator(.visible)
+        .onChange(of: discovery.revision) { _, _ in library.clearDiscover() }
+        .onChange(of: library.discoverRequest) { _, _ in discovering = true }
+        .sheet(isPresented: $discovering, onDismiss: { library.discoverPick = nil }) {
+            DiscoverView(client: discovery).id(library.discoverRequest)
+                .environmentObject(library).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $account) { AlphaXivSettingsView(client: discovery) }
         .sheet(item: $management) { page in

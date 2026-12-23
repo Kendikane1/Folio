@@ -58,9 +58,7 @@ struct WidgetContent: View {
         }.containerBackground(for: .widget) { CoverBackground() }.widgetURL(Bridge.resumeURL)
     }
 }
-#if os(iOS)
-@main
-#endif
+
 struct FolioWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Bridge.widgetKind, provider: ReadingProvider()) { WidgetContent(item: $0.item) }
@@ -73,3 +71,73 @@ struct FolioWidget: Widget {
             #endif
     }
 }
+
+private struct DiscoveryEntry: TimelineEntry {
+    let date = Date()
+    let snapshot: DiscoverSnapshot?
+}
+
+private struct DiscoveryProvider: TimelineProvider {
+    func placeholder(in context: Context) -> DiscoveryEntry { DiscoveryEntry(snapshot: .example) }
+
+    func getSnapshot(in context: Context, completion: @escaping (DiscoveryEntry) -> Void) {
+        completion(DiscoveryEntry(snapshot: context.isPreview ? .example : Bridge.discoverSnapshot(at: Bridge.group)))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<DiscoveryEntry>) -> Void) {
+        let entry = DiscoveryEntry(snapshot: Bridge.discoverSnapshot(at: Bridge.group))
+        completion(Timeline(entries: [entry], policy: .never))
+    }
+}
+
+private struct DiscoveryContent: View {
+    let snapshot: DiscoverSnapshot?
+    @Environment(\.widgetFamily) private var family
+    private var picks: [DiscoverPick] { snapshot?.picks ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Research picks", systemImage: "safari").font(.caption.weight(.semibold)).opacity(0.82)
+            if let first = picks.first {
+                if family == .systemSmall {
+                    Spacer(minLength: 0)
+                    Text(first.title).font(.system(.headline, design: .serif)).lineLimit(4).minimumScaleFactor(0.8)
+                    Text(first.source).font(.caption).lineLimit(1)
+                } else {
+                    ForEach(picks) { pick in
+                        Link(destination: Bridge.discoverURL(for: pick.id) ?? Bridge.discoverURL) {
+                            Text(pick.title).font(.system(.subheadline, design: .serif, weight: .medium))
+                                .lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+                Text("Open Discover to refresh").font(.system(.headline, design: .serif))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .foregroundStyle(Color.paper)
+        .containerBackground(for: .widget) { CoverBackground() }
+        .widgetURL(family == .systemSmall ? picks.first.flatMap { Bridge.discoverURL(for: $0.id) } ?? Bridge.discoverURL : Bridge.discoverURL)
+    }
+}
+
+struct DiscoveryWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: Bridge.discoverWidgetKind, provider: DiscoveryProvider()) { DiscoveryContent(snapshot: $0.snapshot) }
+            .configurationDisplayName("Research picks")
+            .description("Recent papers from Folio Discover.")
+            .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+#if os(iOS)
+@main
+struct FolioWidgets: WidgetBundle {
+    var body: some Widget {
+        FolioWidget()
+        DiscoveryWidget()
+    }
+}
+#endif

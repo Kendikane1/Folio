@@ -53,6 +53,7 @@ struct AlphaXivSettingsView: View {
 struct DiscoverView: View {
     @ObservedObject var client: DiscoverClient
     @EnvironmentObject private var library: Library
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var feed = DiscoverFeed.hot
@@ -75,13 +76,17 @@ struct DiscoverView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     filters
+                    if feed == .hot, let pick = library.discoverPick {
+                        Text("From Research picks").font(.caption).foregroundStyle(.secondary)
+                        row(items.first(where: { $0.id == pick.id }) ?? pick)
+                    }
                     if loading { ProgressView("Finding papers…").frame(maxWidth: .infinity).padding() }
                     if let issue { Text(issue).font(.subheadline).foregroundStyle(.secondary) }
                     if !loading && items.isEmpty && feed != .search("") {
                         if issue == nil { Text("No papers found. Try another search.").foregroundStyle(.secondary) }
                         Button("Try again") { Task { await load(refresh: true) } }
                     }
-                    ForEach(items) { item in
+                    ForEach(items.filter { feed != .hot || $0.id != library.discoverPick?.id }) { item in
                         Divider()
                         row(item)
                     }
@@ -95,6 +100,7 @@ struct DiscoverView: View {
             .sheet(isPresented: $account) { AlphaXivSettingsView(client: client) }
             .sheet(item: $preview) { item in details(item) }
             .task(id: feed) { await load() }
+            .onDisappear { requestID = UUID() }
             .onChange(of: client.revision) { _, _ in
                 query = ""
                 items = []
@@ -222,6 +228,7 @@ struct DiscoverView: View {
             guard token == requestID, !Task.isCancelled else { return }
             items = page.items
             issue = page.notice
+            if phase == .active && !page.cached { library.publishDiscover(page.items) }
         } catch is CancellationError {
         } catch {
             guard token == requestID, !Task.isCancelled else { return }

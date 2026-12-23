@@ -242,3 +242,77 @@ struct PhotoPost {
         url = canonical
     }
 }
+
+struct DiscoverPick: Codable, Equatable, Identifiable {
+    let id: String
+    let arxivID: String
+    let title: String
+    let byline: String
+    let source: String
+}
+
+struct DiscoverSnapshot: Codable, Equatable {
+    let updatedAt: Date
+    let picks: [DiscoverPick]
+
+    init(updatedAt: Date, picks: [DiscoverPick]) {
+        self.updatedAt = updatedAt
+        self.picks = Array(picks.prefix(3))
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(updatedAt: try values.decode(Date.self, forKey: .updatedAt),
+                  picks: try values.decode([DiscoverPick].self, forKey: .picks))
+    }
+
+    static let example = DiscoverSnapshot(updatedAt: Date(), picks: [
+        DiscoverPick(id: "1706.03762", arxivID: "1706.03762", title: "Attention Is All You Need",
+                     byline: "Vaswani et al.", source: "arXiv"),
+        DiscoverPick(id: "2405.07987", arxivID: "2405.07987", title: "The Platonic Representation Hypothesis",
+                     byline: "Huh et al.", source: "arXiv"),
+        DiscoverPick(id: "1512.03385", arxivID: "1512.03385", title: "Deep Residual Learning for Image Recognition",
+                     byline: "He et al.", source: "arXiv")
+    ])
+}
+
+extension Bridge {
+    static let discoverWidgetKind = "FolioDiscover"
+    static let discoverURL = URL(string: "folio-reader://discover")!
+
+    static func discoverURL(for arxivID: String) -> URL? {
+        guard let id = AlphaXivLink.canonicalID(arxivID),
+              let encoded = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-"))) else { return nil }
+        return URL(string: discoverURL.absoluteString + "/" + encoded)
+    }
+
+    enum WidgetRoute: Equatable {
+        case resume, discover(String?)
+    }
+
+    static func widgetRoute(_ url: URL) -> WidgetRoute? {
+        if url == resumeURL { return .resume }
+        guard url.scheme == discoverURL.scheme, url.host == discoverURL.host,
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil else { return nil }
+        let path = url.path(percentEncoded: false)
+        if path.isEmpty || path == "/" { return .discover(nil) }
+        guard path.hasPrefix("/"), let id = AlphaXivLink.canonicalID(String(path.dropFirst())) else { return nil }
+        return .discover(id)
+    }
+
+    static func discoverSnapshot(at group: URL?) -> DiscoverSnapshot? {
+        guard let file = group?.appendingPathComponent("discover.json"),
+              let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(DiscoverSnapshot.self, from: data)
+    }
+
+    static func publishDiscover(_ snapshot: DiscoverSnapshot?, at group: URL?) throws {
+        guard let file = group?.appendingPathComponent("discover.json") else { return }
+        if let snapshot {
+            try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
+        } else {
+            do { try FileManager.default.removeItem(at: file) }
+            catch let error as CocoaError where error.code == .fileNoSuchFile { return }
+        }
+    }
+}

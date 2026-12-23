@@ -104,7 +104,9 @@ Tap a checked name to remove that membership. Empty collections disappear automa
 3. Select text in the PDF and tap the highlighter. Tap it with no selection to revisit saved passages. Sharing the original PDF leaves your highlights private.
 4. Add **Folio → Continue reading** in the Home Screen widget gallery or the Lock Screen editor. Finish a paper from the reader menu to advance to the next unfinished paper.
 
-The widget comes in two Home Screen sizes and three Lock Screen styles. iOS controls refresh timing. A tap resolves the current paper from the library, so a stale card can still open the latest reading position.
+The optional **Research picks** widget shows up to three recent results from Discover. Open Discover or pull to refresh to update it. The widget reads a separate local snapshot and never contacts a provider. Tapping a pick brings it to the top of Discover when it’s still in the snapshot. Changing or forgetting the connected key clears that snapshot.
+
+The Continue reading widget comes in two Home Screen sizes and three Lock Screen styles. iOS controls refresh timing. A tap resolves the current paper from the library, so a stale card can still open the latest reading position.
 
 <br clear="right">
 
@@ -167,7 +169,7 @@ Share or paste an alphaXiv paper link to save the corresponding arXiv PDF. In an
 
 Discovery requests go directly to the selected provider. Search sends the query, and **Related to a paper** sends the title you choose. Connected search falls back to arXiv if the alphaXiv request fails. Folio keeps the key in this device’s iOS Keychain and sends it only to the alphaXiv API. Downloading an overview sends the paper ID to the public Markdown endpoint and can use the connected API if no readable overview is available. Saved overviews are local. Opening a saved paper and changing reading modes work offline.
 
-Folio stores imported document files and filenames, PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
+Folio stores imported document files and filenames, PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. Continue reading and Research picks read separate snapshots from the shared App Group. After a successful foreground Discover request, the picks snapshot can contain the titles, author names, sources and arXiv IDs of up to three results, including personalized or search results. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
 Selected photos and recognised text stay in the local document. Importing an X status URL contacts x.com and can request images from pbs.twimg.com. Folio strips tracking parameters and stores the canonical post link. When X omits the post content, Folio can request the public article or photo list from api.fxtwitter.com. This independent service sees the numeric post ID and your IP address. The lookup requires permission. Choose **Allow once** or **Allow for public posts**. To reset the choice, use **… → Forget FxTwitter permission** in the main library. No X account is needed. Reading saved posts and reopening duplicates work offline.
 

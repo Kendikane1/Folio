@@ -94,8 +94,42 @@ final class Library: ObservableObject {
         update(id) { $0.title = name }
         if reader?.id == id { reader = paper(id) }
     }
+    @Published private(set) var discoverRequest = 0
+    @Published var discoverPick: DiscoverItem?
+
+    func publishDiscover(_ items: [DiscoverItem]) {
+        let picks = items.prefix(3).map {
+            DiscoverPick(id: $0.id, arxivID: $0.arxivID, title: $0.title, byline: $0.byline, source: $0.source.rawValue)
+        }
+        writePicks(DiscoverSnapshot(updatedAt: Date(), picks: picks))
+    }
+
+    func clearDiscover() {
+        discoverPick = nil
+        writePicks(nil)
+    }
+
+    private func writePicks(_ snapshot: DiscoverSnapshot?) {
+        guard let group else { return }
+        do {
+            try Bridge.publishDiscover(snapshot, at: group)
+            #if os(iOS)
+            WidgetCenter.shared.reloadTimelines(ofKind: Bridge.discoverWidgetKind)
+            #endif
+        } catch { self.error = "Couldn’t update Research picks." }
+    }
+
     func handleWidget(_ url: URL) {
-        guard url == Bridge.resumeURL else { return }
+        guard let route = Bridge.widgetRoute(url) else { return }
+        if case .discover(let id) = route {
+            discoverPick = nil
+            if let id, let pick = Bridge.discoverSnapshot(at: group)?.picks.first(where: { $0.id == id }),
+               let source = DiscoverSource(rawValue: pick.source) {
+                discoverPick = DiscoverItem(arxivID: pick.arxivID, title: pick.title, byline: pick.byline, source: source)
+            }
+            discoverRequest &+= 1
+            return
+        }
         resumeRequest &+= 1
         showingDocuments = false
         if let current = shelf.current { open(current.id) }

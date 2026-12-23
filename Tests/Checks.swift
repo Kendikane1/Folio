@@ -27,6 +27,7 @@ struct Checks {
         try await checkOverviews(root, expect)
         try await checkClient(expect)
         try await checkDiscovery(expect)
+        try checkDiscoveryWidget(root, expect)
         let url = root.appendingPathComponent("fixture.pdf")
         if CommandLine.arguments.contains("--network") {
             try await Intake.fetch(PaperLink("1706.03762").pdf, pdf: true).write(to: url)
@@ -1419,5 +1420,64 @@ extension Checks {
         http.body = daily
         let reset = try await model.load(.hot)
         try expect(!model.connected && store.load() == nil && !reset.cached && reset.items == list, "Forget key and discard personalized cache")
+    }
+}
+
+extension Checks {
+    @MainActor
+    static func checkDiscoveryWidget(_ root: URL, _ expect: (Bool, String) throws -> Void) throws {
+        let group = root.appendingPathComponent("widget-group")
+        try FileManager.default.createDirectory(at: group, withIntermediateDirectories: true)
+        let current = group.appendingPathComponent("current.json")
+        let discover = group.appendingPathComponent("discover.json")
+        let picks = DiscoverSnapshot.example.picks
+        let many = picks + picks
+        let snapshot = DiscoverSnapshot(updatedAt: Date(timeIntervalSince1970: 100), picks: many)
+        try expect(snapshot.picks == picks && picks.count == 3, "Cap research picks at three")
+        struct Unbounded: Encodable { var updatedAt: Date; var picks: [DiscoverPick] }
+        let raw = try JSONEncoder().encode(Unbounded(updatedAt: snapshot.updatedAt, picks: many))
+        let decoded = try JSONDecoder().decode(DiscoverSnapshot.self, from: raw)
+        try expect(decoded == snapshot, "Cap decoded snapshots as well as new ones")
+        try Bridge.publish(.example, at: group)
+        let original = try Data(contentsOf: current)
+        try Bridge.publishDiscover(snapshot, at: group)
+        try expect(Bridge.discoverSnapshot(at: group) == snapshot && (try? Data(contentsOf: current)) == original,
+                   "Publish Research picks without touching current.json")
+        let saved = try Data(contentsOf: discover)
+        try Bridge.publish(nil, at: group)
+        try expect((try? Data(contentsOf: discover)) == saved && Bridge.snapshot(at: group) == nil,
+                   "Resume updates leave discover.json byte-for-byte unchanged")
+        try Bridge.publishDiscover(nil, at: group)
+        try Bridge.publishDiscover(nil, at: group)
+        try expect(Bridge.discoverSnapshot(at: group) == nil && !FileManager.default.fileExists(atPath: discover.path),
+                   "Clearing picks removes only their own snapshot")
+        try expect(Bridge.widgetKind == "FolioReading" && Bridge.discoverWidgetKind == "FolioDiscover" &&
+                   Bridge.resumeURL.absoluteString == "folio-reader://resume" &&
+                   Bridge.widgetRoute(Bridge.resumeURL) == .resume, "Preserve the installed Continue reading widget and URL")
+        try expect(Bridge.discoverURL.absoluteString == "folio-reader://discover" &&
+                   Bridge.widgetRoute(Bridge.discoverURL) == .discover(nil) &&
+                   Bridge.widgetRoute(URL(string: "folio-reader://discover/2405.07987")!) == .discover("2405.07987"),
+                   "Route Discover and modern paper links")
+        let legacy = Bridge.discoverURL(for: "hep-th/9711200v2")!
+        try expect(legacy.absoluteString.contains("%2F") && Bridge.widgetRoute(legacy) == .discover("hep-th/9711200") &&
+                   Bridge.widgetRoute(URL(string: "folio-reader://discover/hep-th/9711200")!) == .discover("hep-th/9711200"),
+                   "Route encoded and literal legacy paths")
+        try expect(Bridge.discoverURL(for: "bad/path") == nil &&
+                   Bridge.widgetRoute(URL(string: "folio-reader://discover/invalid")!) == nil &&
+                   Bridge.widgetRoute(URL(string: "https://discover/2405.07987")!) == nil, "Reject malformed widget routes")
+        let db = Library(folder: root.appendingPathComponent("widget-shelf"), group: group)
+        let paper = Paper(title: "Reading", byline: "", hash: "test", count: 2)
+        _ = try db.store((paper, Data("reading".utf8)))
+        let items = many.compactMap { DiscoverItem(arxivID: $0.id, title: $0.title, byline: $0.byline, source: .arxiv) }
+        db.publishDiscover(items)
+        db.handleWidget(Bridge.discoverURL(for: picks[1].id)!)
+        try expect(Bridge.discoverSnapshot(at: group)?.picks == picks && db.discoverPick?.id == picks[1].id &&
+                   db.discoverRequest == 1 && db.reader == nil && db.resumeRequest == 0, "Focus a pick without opening or changing a saved paper")
+        db.handleWidget(Bridge.resumeURL)
+        try expect(db.reader?.id == paper.id && db.resumeRequest == 1 && db.discoverRequest == 1, "Resume still opens the current paper")
+        db.clearDiscover()
+        db.handleWidget(legacy)
+        try expect(db.discoverRequest == 2 && db.discoverPick == nil && Bridge.discoverSnapshot(at: group) == nil &&
+                   Bridge.snapshot(at: group)?.id == paper.id, "Stale picks open Discover after logout without affecting resume")
     }
 }
