@@ -347,7 +347,12 @@ extension Article.Block {
         var result = AttributedString(text)
         var start = result.startIndex
         for ref in links {
-            if let range = result[start...].range(of: ref.text) {
+            if let offset = ref.utf16Offset {
+                guard let span = Article.textRange(offset: offset, length: ref.text.utf16.count, in: text),
+                      text[span] == ref.text, let range = Range(span, in: result) else { continue }
+                result[range].link = ref.destination
+                start = range.upperBound
+            } else if let range = result[start...].range(of: ref.text) {
                 result[range].link = ref.destination
                 start = range.upperBound
             }

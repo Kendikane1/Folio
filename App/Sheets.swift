@@ -6,8 +6,9 @@ struct AddPaper: View {
     @Binding var start: Bool
     var choose: () -> Void
     var add: (PaperLink) -> Void
-    private var link: PaperLink? { try? PaperLink(input) }
     var body: some View {
+        let parsed = Result { try PaperLink(input) }
+        let link = try? parsed.get()
         ScrollView {
             VStack(alignment: .leading, spacing: 17) {
                 HStack {
@@ -23,8 +24,8 @@ struct AddPaper: View {
                     #endif
                     .padding(14).background(.quaternary, in: .rect(cornerRadius: 14))
                     .onSubmit { if let link { add(link) } }
-                if link == nil && !input.isEmpty {
-                    Text(ImportIssue.invalidLink.localizedDescription).font(.caption).foregroundStyle(.secondary)
+                if case .failure(let error) = parsed, !input.isEmpty {
+                    Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Open after saving", isOn: $start).toggleStyle(.switch)
                 Button { if let link { add(link) } } label: {

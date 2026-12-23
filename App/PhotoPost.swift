@@ -136,9 +136,15 @@ struct XPostResponse: Decodable {
         let media_info: Info
         var image: URL? { Self.imageURL(media_info.original_img_url) }
         static func imageURL(_ value: String?) -> URL? {
-            guard let value, let path = value.split(separator: "?", maxSplits: 1).first,
-                  path.wholeMatch(of: #/https:\/\/pbs\.twimg\.com\/media\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)/#) != nil else { return nil }
-            return URL(string: String(path))
+            guard let value, let match = value.wholeMatch(of: #/(https:\/\/pbs\.twimg\.com\/media\/[A-Za-z0-9_-]+)(?:\.(jpg|jpeg|png|webp))?(?:\?[^#]*)?/#) else { return nil }
+            let format: String
+            if let ext = match.2 { format = String(ext) }
+            else {
+                let items = URLComponents(string: value)?.queryItems?.filter { $0.name == "format" }
+                guard items?.count == 1, let ext = items?.first?.value, ["jpg", "jpeg", "png", "webp"].contains(ext) else { return nil }
+                format = ext
+            }
+            return URL(string: "\(match.1).\(format)")
         }
     }
     let tweet: Post
@@ -165,24 +171,25 @@ extension PhotoPost {
         for media in article.media_entities ?? [] { images[media.media_id] = media.image }
         var body = Article(blocks: [])
         var art: [ArticleArt] = []
-        func addImage(_ image: URL) {
-            guard art.count < 40 else { return }
-            art.append(ArticleArt(anchor: body.blocks.count, alt: "Article image \(art.count + 1)", link: url, remote: image))
-        }
-        if let cover = article.cover_media?.image, !images.values.contains(cover) { addImage(cover) }
+        let imageLimit = 40
+        var emittedCover = false
         var number = 0
         for block in content.blocks {
             try Task.checkCancellation()
             guard block.text.utf8.count <= 150_000, (block.entityRanges?.count ?? 0) <= 512 else { throw PageIssue.unavailable }
             let kind: Article.Block.Kind
             var text = block.text
-            if block.type != "ordered-list-item" { number = 0 }
+            if block.type != "ordered-list-item" && block.type != "atomic" { number = 0 }
             switch block.type {
             case "atomic":
                 for range in block.entityRanges ?? [] {
                     guard let entity = entities[range.key], entity.type == "MEDIA" else { continue }
                     for item in entity.data.mediaItems ?? [] {
-                        if let image = images[item.mediaId] { addImage(image) }
+                        if let image = images[item.mediaId], art.count < imageLimit {
+                            art.append(ArticleArt(anchor: body.blocks.count, alt: "Article image \(art.count + 1)",
+                                                  link: url, remote: image))
+                            if item.mediaId == article.cover_media?.media_id { emittedCover = true }
+                        }
                     }
                 }
                 continue
@@ -195,18 +202,21 @@ extension PhotoPost {
             }
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
             var links: [Article.Reference] = []
-            let length = block.text.utf16.count
-            for range in block.entityRanges ?? [] {
+            let prefixLength = text.utf16.count - block.text.utf16.count
+            for range in (block.entityRanges ?? []).sorted(by: { $0.offset < $1.offset }) {
                 guard let entity = entities[range.key], entity.type == "LINK",
                       let path = entity.data.url, path.utf8.count <= 4096, let target = URL(string: path),
                       target.scheme == "https", target.host != nil, target.user == nil, target.password == nil,
-                      range.offset >= 0, range.length > 0, range.offset <= length, range.length <= length - range.offset,
-                      let indices = Range(NSRange(location: range.offset, length: range.length), in: block.text) else { continue }
-                links.append(.init(text: String(block.text[indices]), destination: target))
+                      let indices = Article.textRange(offset: range.offset, length: range.length, in: block.text) else { continue }
+                links.append(.init(text: String(block.text[indices]), destination: target, utf16Offset: prefixLength + range.offset))
             }
             body.blocks.append(.init(kind: kind, text: text, links: links))
         }
         guard body.blocks.contains(where: { $0.kind != .heading }) else { throw PageIssue.unavailable }
+        if !emittedCover, let cover = article.cover_media?.image {
+            if art.count == imageLimit { art.removeLast() }
+            art.insert(ArticleArt(anchor: 0, alt: "Article cover", link: url, remote: cover), at: 0)
+        }
         let words = body.blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
         let byline = "\(author.name.prefix(120)) · @\(author.screen_name) · X"
         var paper = Paper(title: String(title.prefix(500)), byline: byline, hash: "article:x:\(id)", count: body.blocks.count)

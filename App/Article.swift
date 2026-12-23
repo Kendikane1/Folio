@@ -14,6 +14,17 @@ struct Article: Codable {
     struct Reference: Codable {
         var text: String
         var destination: URL
+        var utf16Offset: Int?
+    }
+
+    // DraftJS counts UTF-16 units. Reject boundaries that Foundation would round.
+    static func textRange(offset: Int, length: Int, in text: String) -> Range<String.Index>? {
+        let units = text.utf16
+        guard offset >= 0, length > 0,
+              let start = units.index(units.startIndex, offsetBy: offset, limitedBy: units.endIndex),
+              let end = units.index(start, offsetBy: length, limitedBy: units.endIndex),
+              let lower = start.samePosition(in: text), let upper = end.samePosition(in: text) else { return nil }
+        return lower..<upper
     }
     var blocks: [Block]
     var figures: [Figure]?

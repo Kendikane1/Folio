@@ -52,10 +52,11 @@ enum Bridge {
 }
 
 enum ImportIssue: LocalizedError {
-    case article, invalidLink, invalidPDF, locked, tooLarge, server(Int), group, storage
+    case article, standaloneXArticle, invalidLink, invalidPDF, locked, tooLarge, server(Int), group, storage
     var errorDescription: String? {
         switch self {
         case .article: return "Folio couldn’t find readable article text. Try a public article URL or save the page as a PDF."
+        case .standaloneXArticle: return "Open the original post on X and choose Share → Copy Link. Paste the post link containing /status/ instead of the article link."
         case .invalidLink: return "Paste an HTTPS article or PDF link, or an arXiv ID."
         case .invalidPDF: return "This isn’t a readable PDF. If the site requires a login, save the PDF to Files and import it from there."
         case .locked: return "This PDF is password protected. Import an unlocked copy."
@@ -81,6 +82,7 @@ struct PaperLink: Equatable {
             if input.hasPrefix("arxiv.org/") { source = "https://" + source }
             guard let url = URL(string: source), let host = url.host?.lowercased(), !host.isEmpty,
                   url.user == nil, url.password == nil, ["https","http"].contains(url.scheme?.lowercased() ?? "") else { throw ImportIssue.invalidLink }
+            if PhotoPost.isStandaloneArticle(url) { throw ImportIssue.standaloneXArticle }
             if ["arxiv.org","www.arxiv.org","export.arxiv.org"].contains(host) {
                 let path = url.pathComponents.dropFirst()
                 guard let first = path.first, ["pdf","abs","html"].contains(first) else { throw ImportIssue.invalidLink }
@@ -190,10 +192,20 @@ enum PageIssue: LocalizedError {
 struct PhotoPost {
     let url: URL
     let id: String
+    private static func isPublicURL(_ input: URL) -> Bool {
+        input.scheme?.lowercased() == "https" && input.port == nil && input.user == nil && input.password == nil &&
+        ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(input.host?.lowercased() ?? "")
+    }
+    static func isStandaloneArticle(_ url: URL) -> Bool {
+        isPublicURL(url) && url.path.wholeMatch(of: #/\/i\/article\/[0-9]{1,22}\/?/#) != nil
+    }
+    static func postURL(_ text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.contains(where: \.isWhitespace), let url = URL(string: value), isPublicURL(url) else { return nil }
+        return url
+    }
     init?(_ text: String) {
-        guard let input = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              input.scheme?.lowercased() == "https", input.port == nil, input.user == nil, input.password == nil,
-              ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(input.host?.lowercased() ?? ""),
+        guard let input = Self.postURL(text),
               let match = input.path.wholeMatch(of: #/\/([a-zA-Z0-9_]{1,15}|i\/web)\/status\/([0-9]{1,22})(?:\/photo\/[0-9]+|\/article)?\/?/#),
               let canonical = URL(string: "https://x.com/\(match.1)/status/\(match.2)") else { return nil }
         id = String(match.2)

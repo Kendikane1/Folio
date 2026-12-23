@@ -76,6 +76,9 @@ enum Intake {
             }
         case .markdown(let text):
             guard text.utf8.count <= SharedDocument.limit else { throw DocumentIssue.size }
+            if let url = PhotoPost.postURL(text), PhotoPost.isStandaloneArticle(url) {
+                throw ImportIssue.standaloneXArticle
+            }
             if let post = PhotoPost(text) { return try await post.prepare(progress: progress, allowLookup: allowLookup) }
             let file = SharedDocument(name: "Pasted Markdown.md", format: .md, data: Data(text.utf8))
             let (parsed, data) = try DocumentText.prepare(file)

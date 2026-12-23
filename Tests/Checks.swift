@@ -740,6 +740,7 @@ struct Checks {
                    (try? post.pages(in: "Sign in")) == nil, "Reject incomplete, untrusted and unavailable photo sets")
         try expect(PhotoPost("https://x.com.example.org/reader/status/123") == nil &&
                    PhotoPost("Notes\nhttps://x.com/reader/status/123") == nil, "Keep non-post input out of the photo importer")
+        try await checkXArticle(post, expect)
         let xJSON = #"""
         {"tweet":{"id":"123","author":{"name":"River Lab","screen_name":"reader"},
           "article":{"title":"  Measuring the tide  ","preview_text":"Only a preview",
@@ -1035,6 +1036,63 @@ struct Checks {
         }
         c.endPDFPage()
         c.closePDF()
+    }
+
+    @MainActor
+    static func checkXArticle(_ post: PhotoPost, _ expect: (Bool, String) throws -> Void) async throws {
+        let standalone = "https://x.com/i/article/123?s=46"
+        var pasteError: String?
+        var linkError: String?
+        do { _ = try await Intake.markdown(standalone).prepare() } catch { pasteError = error.localizedDescription }
+        do { _ = try PaperLink(standalone) } catch { linkError = error.localizedDescription }
+        try expect(pasteError?.contains("/status/") == true && linkError == pasteError,
+                   "Ask for the original X post on standalone article paste and link entry")
+        let (note, _) = try await Intake.markdown(standalone + "\nMy own notes").prepare()
+        try expect(note.document == .md, "Keep Markdown prose alongside a standalone X URL")
+
+        let json = #"""
+        {"tweet":{"id":"123","author":{"name":"Test","screen_name":"test"},"article":{"title":"Walk",
+          "content":{"blocks":[
+            {"type":"ordered-list-item","text":"note note then map","entityRanges":[
+              {"key":2,"offset":15,"length":3},{"key":1,"offset":5,"length":4}]},
+            {"type":"atomic","text":" ","entityRanges":[{"key":3,"offset":0,"length":1}]},
+            {"type":"ordered-list-item","text":"😀 path","entityRanges":[
+              {"key":1,"offset":1,"length":2},{"key":2,"offset":0,"length":1}]}
+          ],"entityMap":[
+            {"key":"1","value":{"type":"LINK","data":{"url":"https://example.org/note"}}},
+            {"key":"2","value":{"type":"LINK","data":{"url":"https://example.org/map"}}},
+            {"key":"3","value":{"type":"MEDIA","data":{"mediaItems":[{"mediaId":"b"}]}}}]},
+          "cover_media":{"media_id":"a","media_info":{"original_img_url":"https://pbs.twimg.com/media/a?format=jpg&name=large"}},
+          "media_entities":[{"media_id":"a","media_info":{"original_img_url":"https://pbs.twimg.com/media/a.jpg"}},
+                            {"media_id":"b","media_info":{"original_img_url":"https://pbs.twimg.com/media/b.png"}}]}}}
+        """#
+        func parse(_ input: String) throws -> (Paper, Article, [ArticleArt]) {
+            let entry = try post.lookup(Data(input.utf8))
+            guard let body = entry.article else { throw PageIssue.unavailable }
+            return try post.articleBlocks(body, author: entry.author)
+        }
+        let (_, body, art) = try parse(json)
+        let saved = try JSONDecoder().decode(Article.self, from: JSONEncoder().encode(body))
+        let line = saved.blocks[0].attributed
+        try expect(line.runs.compactMap { $0.link?.lastPathComponent } == ["note", "map"],
+                   "Render out-of-order X links in source order")
+        let offsets = line.runs.compactMap { $0.link == nil ? nil : String(line[..<$0.range.lowerBound].characters).utf16.count }
+        try expect(offsets == [8, 18], "Place repeated links exactly after list prefixes across a save and reload")
+        try expect(saved.blocks[1].links.isEmpty, "Reject both start and end offsets inside an emoji surrogate pair")
+        try expect(saved.blocks[1].text == "2. 😀 path", "Continue numbered steps across inline media")
+        try expect(art.map(\.anchor) == [0, 1] && art.first?.remote?.absoluteString == "https://pbs.twimg.com/media/a.jpg",
+                   "Keep a listed but unreferenced cover and normalize its format query")
+        let (_, _, inline) = try parse(json.replacingOccurrences(of: #""mediaId":"b""#, with: #""mediaId":"a""#))
+        try expect(inline.map(\.anchor) == [1], "Avoid duplicating an inline cover")
+        let media = XPostResponse.Media.imageURL
+        try expect(["jpeg", "jpg", "png", "webp"].allSatisfy { media("https://pbs.twimg.com/media/a?format=\($0)") != nil } &&
+                   media("https://pbs.twimg.com/media/a?format=svg") == nil &&
+                   media("https://pbs.twimg.com/media/a/b?format=png") == nil &&
+                   media("https://pbs.twimg.com.example.org/media/a?format=png") == nil,
+                   "Limit query-based X images to the trusted host, path and raster formats")
+        let legacy = #"{"blocks":[{"kind":"paragraph","text":"old","links":[{"text":"old","destination":"https://example.org"}]}]}"#
+        let old = try JSONDecoder().decode(Article.self, from: Data(legacy.utf8))
+        try expect(old.blocks[0].attributed.runs.first?.link?.host == "example.org", "Render saved links without offsets")
     }
 
     static func fixture(at url: URL) throws {
