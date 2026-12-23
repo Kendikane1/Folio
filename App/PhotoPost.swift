@@ -116,6 +116,7 @@ struct XPostResponse: Decodable {
         let type: String
         let text: String
         let entityRanges: [Span]?
+        let inlineStyleRanges: [Article.InlineStyle]?
     }
     struct Entity: Decodable {
         struct Value: Decodable {
@@ -210,7 +211,12 @@ extension PhotoPost {
                       let indices = Article.textRange(offset: range.offset, length: range.length, in: block.text) else { continue }
                 links.append(.init(text: String(block.text[indices]), destination: target, utf16Offset: prefixLength + range.offset))
             }
-            body.blocks.append(.init(kind: kind, text: text, links: links))
+            let styles = block.inlineStyleRanges?.prefix(512).compactMap { style -> Article.InlineStyle? in
+                guard style.intent != nil,
+                      Article.textRange(offset: style.offset, length: style.length, in: block.text) != nil else { return nil }
+                return .init(offset: prefixLength + style.offset, length: style.length, style: style.style)
+            }
+            body.blocks.append(.init(kind: kind, text: text, links: links, styles: styles))
         }
         guard body.blocks.contains(where: { $0.kind != .heading }) else { throw PageIssue.unavailable }
         if !emittedCover, let cover = article.cover_media?.image {

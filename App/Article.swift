@@ -10,6 +10,20 @@ struct Article: Codable {
         var kind: Kind
         var text: String
         var links: [Reference]
+        var styles: [InlineStyle]?
+    }
+    struct InlineStyle: Codable {
+        let offset: Int
+        let length: Int
+        let style: String
+        var intent: InlinePresentationIntent? {
+            switch style.lowercased() {
+            case "bold": return .stronglyEmphasized
+            case "italic": return .emphasized
+            case "code": return .code
+            default: return nil
+            }
+        }
     }
     struct Reference: Codable {
         var text: String

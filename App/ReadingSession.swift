@@ -159,9 +159,13 @@ enum Flow {
 
     // LaTeXiT embeds editable source next to the visible artwork. PDFKit
     // exposes it as text even when no line geometry is available.
+    static func hasLaTeXiT(_ text: String) -> Bool {
+        text.contains("<") && text.range(of: "<latexit", options: .caseInsensitive) != nil
+    }
+
     static func visibleText(_ text: String) -> String {
-        guard text.contains("<latexit") else { return text }
-        return text.replacingOccurrences(of: #"<latexit\s+sha1_base64\s*=[^<>]*>[^<]*</latexit\s*>"#,
+        guard hasLaTeXiT(text) else { return text }
+        return text.replacingOccurrences(of: #"(?i)<latexit(?:\s[^<>]*)?>[^<]*</latexit\s*>"#,
                                          with: " ", options: .regularExpression)
     }
 

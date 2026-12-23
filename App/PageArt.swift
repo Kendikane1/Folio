@@ -27,9 +27,9 @@ enum PageArt {
     }
 
     static func visibleLines(_ lines: [Flow.Line]) -> [Flow.Line] {
-        let markers = lines.filter { $0.text.contains("<latexit") }
+        let markers = lines.filter { Flow.hasLaTeXiT($0.text) }
         guard !markers.isEmpty else { return lines }
-        let origins = markers.filter { $0.height < 1 && $0.text.contains("sha1_base64") }.map(\.box)
+        let origins = markers.filter { $0.height < 1 && $0.text.range(of: "sha1_base64", options: .caseInsensitive) != nil }.map(\.box)
         return lines.compactMap { line in
             let text = Flow.visibleText(line.text).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }

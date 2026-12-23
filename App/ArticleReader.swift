@@ -345,6 +345,15 @@ struct ArticleReader: View {
 extension Article.Block {
     var attributed: AttributedString {
         var result = AttributedString(text)
+        for style in styles ?? [] {
+            guard let intent = style.intent,
+                  let span = Article.textRange(offset: style.offset, length: style.length, in: text),
+                  let range = Range(span, in: result) else { continue }
+            // DraftJS allows overlapping emphasis, including linked text.
+            for run in result[range].runs {
+                result[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(intent)
+            }
+        }
         var start = result.startIndex
         for ref in links {
             if let offset = ref.utf16Offset {

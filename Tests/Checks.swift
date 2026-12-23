@@ -156,6 +156,12 @@ struct Checks {
         try expect(Flow.blocks("Before\(payload)\(payload)after").first?.split(separator: " ") == ["Before","after"] &&
                    Flow.visibleText("a < b and <latexit> prose") == "a < b and <latexit> prose",
                    "Keep surrounding prose in raw PDF fallback without exposing encoded source")
+        let variants = [#"<LATEXit foo="a" SHA1_base64="abc">code</LaTeXiT >"#, "<latexit>code\nmore</latexit>"]
+        try expect(variants.allSatisfy { Flow.visibleText("start" + $0 + "end") == "start end" } &&
+                   Flow.visibleText("<latexitem>example</latexitem>") == "<latexitem>example</latexitem>",
+                   "Strip complete mixed-case, reordered and bare LaTeXiT runs only")
+        let artwork = PageArt.visibleLines([row("Label", 615), row(variants[0], 615, 0), row("Body", 600)])
+        try expect(artwork.map(\.text) == ["Body"], "Filter mixed-case LaTeXiT in positioned PDF lines and fallback text")
         let crop = CGRect(x: 0, y: 0, width: 612, height: 792)
         let rows = [
             row("A running title   12", 750), row("A short paper on the shape of river bends", 670, 18),
@@ -1063,7 +1069,10 @@ struct Checks {
         let json = #"""
         {"tweet":{"id":"123","author":{"name":"Test","screen_name":"test"},"article":{"title":"Walk",
           "content":{"blocks":[
-            {"type":"ordered-list-item","text":"note note then map","entityRanges":[
+            {"type":"ordered-list-item","text":"note note then map","inlineStyleRanges":[
+              {"offset":0,"length":9,"style":"Bold"},{"offset":5,"length":4,"style":"ITALIC"},
+              {"offset":10,"length":4,"style":"Code"},{"offset":0,"length":4,"style":"unknown"},
+              {"offset":-1,"length":3,"style":"Code"}],"entityRanges":[
               {"key":2,"offset":15,"length":3},{"key":1,"offset":5,"length":4}]},
             {"type":"atomic","text":" ","entityRanges":[{"key":3,"offset":0,"length":1}]},
             {"type":"ordered-list-item","text":"😀 path","entityRanges":[
@@ -1088,6 +1097,12 @@ struct Checks {
                    "Render out-of-order X links in source order")
         let offsets = line.runs.compactMap { $0.link == nil ? nil : String(line[..<$0.range.lowerBound].characters).utf16.count }
         try expect(offsets == [8, 18], "Place repeated links exactly after list prefixes across a save and reload")
+        let intents = line.runs.filter { $0.inlinePresentationIntent != nil }
+        try expect(String(line[line.runs.first!.range].characters) == "1. " &&
+                   intents.contains { $0.link?.lastPathComponent == "note" &&
+                       $0.inlinePresentationIntent == [.stronglyEmphasized, .emphasized] } &&
+                   intents.contains { $0.inlinePresentationIntent == .code && String(line[$0.range].characters) == "then" } &&
+                   saved.blocks[0].styles?.count == 3, "Keep overlapping linked X emphasis and code after numbering and reload")
         try expect(saved.blocks[1].links.isEmpty, "Reject both start and end offsets inside an emoji surrogate pair")
         try expect(saved.blocks[1].text == "2. 😀 path", "Continue numbered steps across inline media")
         try expect(art.map(\.anchor) == [0, 1] && art.first?.remote?.absoluteString == "https://pbs.twimg.com/media/a.jpg",
