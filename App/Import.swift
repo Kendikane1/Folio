@@ -159,3 +159,63 @@ enum Intake {
         return (Paper(title: title, byline: author, abstract: citation?.summary, arxiv: id, hash: hash, count: pdf.pageCount), data)
     }
 }
+
+protocol HTTPTransport {
+    func send(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse)
+}
+
+// Keep companion requests ephemeral and on their original origin, even on redirects.
+final class DirectHTTP: NSObject, URLSessionTaskDelegate, HTTPTransport, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func send(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        guard request.url?.scheme == "https" else { throw URLError(.badURL) }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = request.timeoutInterval
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let (stream, response) = try await session.bytes(for: request, delegate: self)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else { return (Data(), http) }
+        guard http.expectedContentLength <= limit else { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in stream {
+            guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return (data, http)
+    }
+}
+
+enum OverviewIssue: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "An overview isn’t available for this paper yet." }
+}
+
+extension Intake {
+    static let overviewLimit = 512_000
+
+    static func validateOverview(_ data: Data, mime: String? = nil) throws {
+        guard data.count <= overviewLimit, !data.contains(0),
+              mime?.lowercased().contains("html") != true,
+              let raw = String(data: data, encoding: .utf8) else { throw OverviewIssue.unavailable }
+        let text = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}")))
+        guard !text.isEmpty, text.range(of: #"(?i)^(?:<!doctype|<html|<head|<body|<\?xml|404\b|not found$)"#,
+                                       options: .regularExpression) == nil else { throw OverviewIssue.unavailable }
+    }
+
+    static func fetchOverview(arxiv: String, transport: HTTPTransport = DirectHTTP()) async throws -> Data {
+        guard let url = AlphaXivLink.overviewMarkdownURL(arxiv) else { throw ImportIssue.invalidLink }
+        let (data, http) = try await transport.send(URLRequest(url: url, timeoutInterval: 20), limit: overviewLimit)
+        if http.statusCode == 404 { throw OverviewIssue.unavailable }
+        guard http.statusCode == 200 else { throw ImportIssue.server(http.statusCode) }
+        try validateOverview(data, mime: http.mimeType)
+        return data
+    }
+}

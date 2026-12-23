@@ -33,7 +33,10 @@ struct StorageEntry: Identifiable {
                    let reduced = try? reducedCopy(original) {
                     savings = max(0, original.count - reduced.count)
                 }
-                return Self(paper: item, bytes: size, reclaimable: savings)
+                let overview = Archive(folder: url.deletingLastPathComponent()).overview(item.id)
+                let extra = try? overview.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                let total = size.map { $0 + (extra ?? 0) } ?? extra
+                return Self(paper: item, bytes: total, reclaimable: savings)
             })
         }
         return entries.sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }
@@ -95,6 +98,7 @@ struct ManagementView: View {
             let result = await StorageEntry.scan(files)
             if !Task.isCancelled { entries = result }
         }
+        .onChange(of: library.overviewRevision) { _, _ in revision += 1 }
         .onChange(of: library.shelf.papers) { _, _ in revision += 1 }
         .onChange(of: library.error) { _, message in
             if let message { issue = message; library.error = nil }

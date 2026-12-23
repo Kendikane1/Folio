@@ -39,6 +39,26 @@ final class Library: ObservableObject {
     func file(_ paper: Paper) -> URL { disk.file(paper) }
     func pdf(_ id: UUID) -> URL { disk.url(id) }
     func paper(_ id: UUID) -> Paper? { shelf.papers.first { $0.id == id } }
+    @Published private(set) var overviewRevision = 0
+    func overview(_ id: UUID) -> URL { disk.overview(id) }
+    func hasOverview(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: overview(id).path) }
+
+    func saveOverview(_ data: Data, for id: UUID) throws {
+        guard paper(id)?.arxiv != nil else { throw ImportIssue.storage }
+        try Intake.validateOverview(data)
+        try data.write(to: overview(id), options: .atomic)
+        overviewRevision &+= 1
+    }
+
+    func removeOverview(_ id: UUID) {
+        do {
+            try FileManager.default.removeItem(at: overview(id))
+            overviewRevision &+= 1
+        } catch let issue as CocoaError where issue.code == .fileNoSuchFile {
+            return
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func publish() {
         let item = shelf.current?.bookmark
         guard let group, lastPublished != item else { return }
@@ -115,11 +135,13 @@ final class Library: ObservableObject {
                 removed.insert(item.id)
             } catch { self.error = error.localizedDescription }
         }
+        for id in removed { removeOverview(id) }
         if !removed.isEmpty { commit { $0.papers.removeAll { removed.contains($0.id) } } }
     }
 
     func remove(_ id: UUID) {
         guard let existing = paper(id), commit({ $0.papers.removeAll { $0.id == id } }) else { return }
+        removeOverview(id)
         do { try FileManager.default.removeItem(at: file(existing)) } catch { self.error = error.localizedDescription }
     }
     func store(_ result: (Paper, Data)) throws -> Paper {

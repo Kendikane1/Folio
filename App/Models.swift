@@ -68,6 +68,7 @@ struct Shelf: Codable, Equatable {
 struct Archive {
     let folder: URL
     var index: URL { folder.appendingPathComponent("library.json") }
+    func overview(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".overview.md") }
     func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".pdf") }
     func file(_ paper: Paper) -> URL {
         if let format = paper.document {

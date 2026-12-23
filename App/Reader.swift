@@ -7,6 +7,11 @@ struct Reader: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @StateObject var session: ReadingSession
+    @Environment(\.openURL) private var openURL
+    @State private var savedOverview = false
+    @State private var showingOverview = false
+    @State private var downloading = false
+    @State private var overviewError: String?
     @State private var showMarks = false
     @State private var gallery = false
     @State private var selected: Figure?
@@ -29,20 +34,24 @@ struct Reader: View {
     private var page: Int { session.position.index + 1 }
     private var dark: Bool { scheme == .dark }
     private var background: Color {
-        if !session.textMode { return Color.surface(dark) }
+        if !showingOverview && !session.textMode { return Color.surface(dark) }
         switch theme {
         case 1: return Color(red: 0.96, green: 0.90, blue: 0.78)
         case 2: return .black
         default: return Color.surface(dark)
         }
     }
-    private var ink: Color { .ink(session.textMode && theme != 0 ? theme == 2 : dark) }
+    private var ink: Color { .ink((showingOverview || session.textMode) && theme != 0 ? theme == 2 : dark) }
     var body: some View {
         VStack(spacing: 0) {
             header
+            if savedOverview { modePicker }
+            if downloading { ProgressView("Downloading overview…").padding(8) }
             Divider()
             Group {
-                if session.document == nil {
+                if showingOverview, let id = paper.arxiv, let link = AlphaXivLink.overviewURL(id) {
+                    SavedOverview(title: paper.title, file: library.overview(paper.id), link: link, size: size)
+                } else if session.document == nil {
                     ContentUnavailableView("PDF unavailable", systemImage: "doc.badge.ellipsis", description: Text("Try importing the original file again."))
                 } else if session.textMode {
                     FlowPage(session: session, size: size, focus: focus, pdf: library.pdf(paper.id), selected: $selected, destination: $destination).id(page).id(focus)
@@ -51,13 +60,34 @@ struct Reader: View {
                 }
             }.readerBackGesture(enabled: selected == nil && !library.busy, leave: leave)
             Divider()
-            controls
+            if !showingOverview { controls }
         }.background(background.ignoresSafeArea()).foregroundStyle(ink)
         .tint(ink).buttonStyle(.plain)
+        .task(id: library.overviewRevision) {
+            savedOverview = paper.arxiv != nil && library.hasOverview(paper.id)
+            if !savedOverview { showingOverview = false }
+        }
+        .task(id: downloading) {
+            guard downloading, let id = paper.arxiv else { return }
+            defer { downloading = false }
+            do {
+                let data = try await Intake.fetchOverview(arxiv: id)
+                try Task.checkCancellation()
+                try library.saveOverview(data, for: paper.id)
+                save()
+                showingOverview = true
+            } catch {
+                if !Task.isCancelled { overviewError = error.localizedDescription }
+            }
+        }
+        .alert("Overview", isPresented: Binding(get: { overviewError != nil }, set: { if !$0 { overviewError = nil } })) {
+            Button("OK") {}
+        } message: { Text(overviewError ?? "") }
         .onReceive(pulse) { _ in if phase == .active { save() } }
         .onChange(of: phase) { _, value in if value != .active { save() } }
         .onDisappear { save() }
         .onChange(of: library.resumeRequest) { _, _ in
+            showingOverview = false
             gallery = false
             selected = nil
             showMarks = false
@@ -96,24 +126,63 @@ struct Reader: View {
         save()
     }
     private func save() {
-        session.sample()
+        if !showingOverview { session.sample() }
         library.commit { state in
             state.save(paper.id, session.position, text: session.textMode)
             if let i = state.papers.firstIndex(where: { $0.id == paper.id }) { state.papers[i].marks = session.marks }
         }
     }
+    private enum Mode { case pdf, text, overview }
+    private var modePicker: some View {
+        HStack {
+            Picker("Reading mode", selection: Binding<Mode>(
+                get: { showingOverview ? .overview : (session.textMode ? .text : .pdf) },
+                set: { mode in
+                    if mode == .overview { save() }
+                    else if session.textMode != (mode == .text) { session.toggleMode() }
+                    showingOverview = mode == .overview
+                }
+            )) {
+                Text("PDF").tag(Mode.pdf)
+                Text("Text").tag(Mode.text)
+                Text("Overview").tag(Mode.overview)
+            }.pickerStyle(.segmented)
+            if showingOverview {
+                Button { fonts = true } label: { symbol("textformat.size") }.accessibilityLabel("Reading style")
+            }
+        }.padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
+    @ViewBuilder private var companionOptions: some View {
+        if let id = paper.arxiv, let link = AlphaXivLink.absURL(id) {
+            Section {
+                Link(destination: link) { Label("Open on alphaXiv", systemImage: "arrow.up.right") }
+                if savedOverview {
+                    Button { library.removeOverview(paper.id) } label: { Label("Remove Overview", systemImage: "minus.circle") }
+                } else {
+                    Button { downloading = true } label: { Label("Download Overview", systemImage: "arrow.down.circle") }
+                        .disabled(downloading)
+                }
+                ShareLink(item: ReadingNotes.markdown(paper, page: page, link: link, marks: session.marks)) {
+                    Label("Export reading notes", systemImage: "note.text")
+                }
+            }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 4) {
             Button(action: leave) { symbol("chevron.left") }.accessibilityLabel("Library")
             Text(paper.title).font(.system(.headline, design: .serif)).lineLimit(1).frame(maxWidth: .infinity)
             Menu {
-                Button { session.toggleMode() } label: {
+                companionOptions
+                Button { showingOverview = false; session.toggleMode() } label: {
                     Label(session.textMode ? "Show original PDF" : "Read as text", systemImage: session.textMode ? "doc" : "text.alignleft")
                 }
                 Button { save(); library.refreshReader(paper.id) } label: {
                     Label("Refresh formatting", systemImage: "arrow.clockwise")
                 }
-                Button { gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
+                Button { showingOverview = false; gallery = true } label: { Label("Figures", systemImage: "photo.on.rectangle") }
                 Button { showMarks = true } label: { Label("Highlights (\(session.marks.count))", systemImage: "highlighter") }
                 Button { archiving = true } label: { Label("Archive for 14 days", systemImage: "archivebox") }
                 Button { finish = true } label: { Label("Mark as finished", systemImage: "checkmark.circle") }
@@ -186,6 +255,7 @@ struct Reader: View {
                         HStack {
                             Button {
                                 if session.textMode { session.toggleMode() }
+                                showingOverview = false
                                 session.go(mark.index)
                                 showMarks = false
                             } label: {
@@ -196,6 +266,14 @@ struct Reader: View {
                             }
                             Button(role: .destructive) { session.erase(mark); save() } label: { symbol("trash") }.accessibilityLabel("Remove highlight")
                         }.padding(.vertical, 12)
+                        #if os(iOS)
+                        if let id = paper.arxiv, let url = AlphaXivLink.absURL(id) {
+                            Button("Copy quote & ask on alphaXiv") {
+                                UIPasteboard.general.string = ReadingNotes.quote(paper, mark: mark)
+                                openURL(url)
+                            }.font(.subheadline).padding(.bottom, 12)
+                        }
+                        #endif
                         Divider()
                     }
                 }
@@ -338,3 +416,56 @@ private struct ReaderBackGesture: ViewModifier {
     }
 }
 #endif
+
+enum ReadingNotes {
+    private static func block(_ text: String) -> String {
+        "> " + text.replacingOccurrences(of: "\n", with: "\n> ")
+    }
+
+    static func quote(_ paper: Paper, mark: Mark) -> String {
+        "\(paper.title) · Page \(mark.index + 1)\n\n" + block(mark.text)
+    }
+
+    static func markdown(_ paper: Paper, page: Int, link: URL, marks: [Mark]) -> String {
+        var lines = ["# \(paper.title)", "[arXiv \(paper.arxiv ?? "")](\(link.absoluteString))", "Page \(page) of \(paper.count)"]
+        for (index, group) in Dictionary(grouping: marks, by: \.index).sorted(by: { $0.key < $1.key }) {
+            lines.append("## Page \(index + 1)")
+            lines += group.map { block($0.text) }
+        }
+        return lines.joined(separator: "\n\n")
+    }
+}
+
+private struct SavedOverview: View {
+    let title: String
+    let file: URL
+    let link: URL
+    let size: Double
+    @State private var document: DocumentText?
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                Text(title).font(.system(size: size * 1.35, weight: .semibold, design: .serif))
+                Text("alphaXiv Overview · Saved offline").font(.subheadline).foregroundStyle(.secondary)
+                Link("Open on alphaXiv", destination: link).underline()
+                Divider()
+                if let document {
+                    ForEach(document.blocks.indices, id: \.self) { i in
+                        DocumentPassage(style: document.styles[i], kind: document.blocks[i].kind, size: size)
+                    }
+                } else if failed {
+                    Text("Unable to read this copy. Remove the overview and download it again.")
+                } else { ProgressView() }
+            }.padding(24)
+        }
+        .task(id: file) {
+            do {
+                document = try await Task.detached(priority: .userInitiated) { [file] in
+                    try DocumentText.read(Data(contentsOf: file), format: .markdown)
+                }.value
+            } catch { failed = true }
+        }
+    }
+}

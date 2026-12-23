@@ -68,6 +68,26 @@ enum ImportIssue: LocalizedError {
     }
 }
 
+enum AlphaXivLink {
+    static let pattern = #"^(?:[0-9]{4}\.[0-9]{4,5}|[A-Za-z][A-Za-z.\-]*/[0-9]{7})(?:v[1-9][0-9]*)?$"#
+
+    static func canonicalID(_ raw: String) -> String? {
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id.range(of: pattern, options: .regularExpression) != nil else { return nil }
+        return id.replacingOccurrences(of: #"v\d+$"#, with: "", options: .regularExpression)
+    }
+
+    static func absURL(_ arxiv: String) -> URL? {
+        canonicalID(arxiv).flatMap { URL(string: "https://www.alphaxiv.org/abs/\($0)") }
+    }
+    static func overviewURL(_ arxiv: String) -> URL? {
+        canonicalID(arxiv).flatMap { URL(string: "https://www.alphaxiv.org/overview/\($0)") }
+    }
+    static func overviewMarkdownURL(_ arxiv: String) -> URL? {
+        overviewURL(arxiv)?.appendingPathExtension("md")
+    }
+}
+
 struct PaperLink: Equatable {
     let pdf: URL
     let arxiv: String?
@@ -75,7 +95,7 @@ struct PaperLink: Equatable {
 
     init(_ raw: String) throws {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^(?:[0-9]{4}\.[0-9]{4,5}|[A-Za-z][A-Za-z.\-]*/[0-9]{7})(?:v[1-9][0-9]*)?$"#
+        let pattern = AlphaXivLink.pattern
         var candidate = input.replacingOccurrences(of: #"(?i)^arxiv:\s*"#, with: "", options: .regularExpression)
         if candidate.range(of: pattern, options: .regularExpression) == nil {
             var source = input
@@ -83,7 +103,17 @@ struct PaperLink: Equatable {
             guard let url = URL(string: source), let host = url.host?.lowercased(), !host.isEmpty,
                   url.user == nil, url.password == nil, ["https","http"].contains(url.scheme?.lowercased() ?? "") else { throw ImportIssue.invalidLink }
             if PhotoPost.isStandaloneArticle(url) { throw ImportIssue.standaloneXArticle }
-            if ["arxiv.org","www.arxiv.org","export.arxiv.org"].contains(host) {
+            if ["alphaxiv.org", "www.alphaxiv.org"].contains(host) {
+                guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443 else { throw ImportIssue.invalidLink }
+                var path = url.pathComponents.dropFirst()
+                let route = path.first
+                if ["abs", "pdf", "overview"].contains(route ?? "") { path = path.dropFirst() }
+                candidate = path.joined(separator: "/")
+                if route == "pdf", candidate.hasSuffix(".pdf") { candidate.removeLast(4) }
+                if route == "overview", candidate.hasSuffix(".md") { candidate.removeLast(3) }
+            } else if host.contains("alphaxiv") {
+                throw ImportIssue.invalidLink
+            } else if ["arxiv.org","www.arxiv.org","export.arxiv.org"].contains(host) {
                 let path = url.pathComponents.dropFirst()
                 guard let first = path.first, ["pdf","abs","html"].contains(first) else { throw ImportIssue.invalidLink }
                 candidate = path.dropFirst().joined(separator: "/").replacingOccurrences(of: #"\.pdf$"#, with: "", options: .regularExpression)

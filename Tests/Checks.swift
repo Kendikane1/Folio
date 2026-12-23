@@ -24,6 +24,7 @@ struct Checks {
             print("PASS  " + name)
             checks += 1
         }
+        try await checkOverviews(root, expect)
         let url = root.appendingPathComponent("fixture.pdf")
         if CommandLine.arguments.contains("--network") {
             try await Intake.fetch(PaperLink("1706.03762").pdf, pdf: true).write(to: url)
@@ -1133,5 +1134,75 @@ struct Checks {
             c.endPDFPage()
         }
         c.closePDF()
+    }
+}
+
+extension Checks {
+    @MainActor
+    static func checkOverviews(_ root: URL, _ expect: (Bool, String) throws -> Void) async throws {
+        for route in ["abs/@", "pdf/@", "pdf/@.pdf", "overview/@", "overview/@.md", "@"] {
+            for id in ["2405.07987v2", "hep-th/9711200", "math.GT/0309136v1", "1706.0376"] {
+                let path = route.replacingOccurrences(of: "@", with: id)
+                let paper = try PaperLink("https://alphaxiv.org/\(path)?ref=ignored#notes")
+                try expect(paper.arxiv == id && paper.pdf.absoluteString == "https://arxiv.org/pdf/\(id)", "Import alphaXiv \(path)")
+            }
+        }
+        for host in ["https://alphaxiv.org.evil.com", "https://evil-alphaxiv.org", "https://alphaxiv.com",
+                     "http://alphaxiv.org", "https://alphaxiv.org@other.org", "https://alphaxiv.org:8042"] {
+            try expect((try? PaperLink(host + "/abs/2405.07987")) == nil, "Reject \(host)")
+        }
+        let id = "2405.07987v2"
+        let link = AlphaXivLink.absURL(id)!
+        try expect(AlphaXivLink.canonicalID("hep-th/9711200v3") == "hep-th/9711200" &&
+                   link.absoluteString == "https://www.alphaxiv.org/abs/2405.07987" &&
+                   AlphaXivLink.overviewURL(id)?.path == "/overview/2405.07987" &&
+                   AlphaXivLink.overviewMarkdownURL(id)?.path == "/overview/2405.07987.md" &&
+                   AlphaXivLink.absURL("../other") == nil, "Build canonical alphaXiv destinations")
+        let group = root.appendingPathComponent("overview-share")
+        let shared = URL(string: "https://www.alphaxiv.org/overview/\(id).md")!
+        let issue: Error? = await withCheckedContinuation { done in
+            Receiver.accept([NSItemProvider(item: shared as NSURL, typeIdentifier: UTType.url.identifier)], root: group) {
+                done.resume(returning: $0)
+            }
+        }
+        let staged = try FileManager.default.contentsOfDirectory(at: Bridge.inbox(group), includingPropertiesForKeys: nil)
+        try expect(issue == nil && staged.count == 1 && (try? String(contentsOf: staged[0], encoding: .utf8)) == "https://arxiv.org/pdf/\(id)",
+                   "Share extension stages only the versioned arXiv PDF link")
+        let md = Data("## Overview\n\nThe value $x_1$ matters.".utf8)
+        try Intake.validateOverview(md)
+        let parsed = try DocumentText.read(md, format: .markdown)
+        try expect(parsed.styles.first?.level == 2 && parsed.blocks.last?.text.contains("x_1") == true, "H2 overview with inline math")
+        for invalid in [Data(), Data(" \n".utf8), Data([255]), Data([65, 0]), Data(" \n<!DOCTYPE html>".utf8),
+                        Data("<HTML lang=en>".utf8), Data(repeating: 65, count: 512_001)] {
+            try expect((try? Intake.validateOverview(invalid)) == nil, "Reject invalid overview (\(invalid.count) bytes)")
+        }
+        try expect((try? Intake.validateOverview(md, mime: "text/html")) == nil, "Reject HTML response type")
+        let folder = root.appendingPathComponent("overview")
+        let db = Library(folder: folder, group: nil)
+        let mark = Mark(text: "one\ntwo", index: 1, rects: [])
+        let paper = Paper(title: "Title", byline: "", arxiv: id, hash: "fixture", count: 3, position: Position(index: 1), marks: [mark])
+        let pdf = Data("unchanged".utf8)
+        _ = try db.store((paper, pdf))
+        let notes = ReadingNotes.markdown(paper, page: 2, link: link, marks: [mark, mark])
+        try expect(notes.components(separatedBy: "## Page 2").count == 2 && notes.contains(link.absoluteString) &&
+                   ReadingNotes.quote(paper, mark: mark) == "Title · Page 2\n\n> one\n> two", "Group notes by page and quote every line")
+        let index = Archive(folder: folder).index
+        let initial = try Data(contentsOf: index)
+        try db.saveOverview(md, for: paper.id)
+        let entries = await StorageEntry.scan([(paper, db.file(paper))])
+        try expect(db.hasOverview(paper.id) && entries.first?.bytes == pdf.count + md.count &&
+                   Library(folder: folder, group: nil).hasOverview(paper.id), "Reopen overview and include it in storage")
+        db.removeOverview(paper.id)
+        try expect(!db.hasOverview(paper.id) && db.overviewRevision == 2 && db.paper(paper.id) == paper &&
+                   (try? Data(contentsOf: db.file(paper))) == pdf && (try? Data(contentsOf: index)) == initial,
+                   "Remove overview without changing progress, marks or source")
+        try db.saveOverview(md, for: paper.id)
+        db.remove(paper.id)
+        try expect(!db.hasOverview(paper.id) && (try? db.saveOverview(md, for: paper.id)) == nil, "Delete sidecar and reject late completion")
+        _ = try db.store((paper, pdf))
+        try db.saveOverview(md, for: paper.id)
+        db.archive(paper.id, now: .distantPast)
+        db.expireArchive()
+        try expect(!db.hasOverview(paper.id) && db.paper(paper.id) == nil, "Expire archived paper and overview together")
     }
 }
