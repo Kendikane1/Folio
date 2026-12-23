@@ -26,6 +26,7 @@ struct Checks {
         }
         try await checkOverviews(root, expect)
         try await checkClient(expect)
+        try await checkDiscovery(expect)
         let url = root.appendingPathComponent("fixture.pdf")
         if CommandLine.arguments.contains("--network") {
             try await Intake.fetch(PaperLink("1706.03762").pdf, pdf: true).write(to: url)
@@ -1225,6 +1226,7 @@ private final class FixtureHTTP: HTTPTransport {
     var failure: Error?
     var body: Data?
     var result: [String: Any] = ["tools": [["name": "get_hot_feed"]]]
+    var atom: Data?
     var overviewStatus = 404
     var overview = Data()
     var limits: [Int] = []
@@ -1238,6 +1240,7 @@ private final class FixtureHTTP: HTTPTransport {
             (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": mime])!)
         }
         if url.host == "www.alphaxiv.org" { return reply(overview, overviewStatus, "text/markdown") }
+        if url.host == "export.arxiv.org", let atom { return reply(atom, 200, "application/atom+xml") }
         if let body { return reply(body, status, mime) }
         let requestData = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         let response: [String: Any] = ["jsonrpc": "2.0", "id": requestData["id"]!, "result": result]
@@ -1328,5 +1331,93 @@ extension Checks {
         let data = try await Intake.fetchOverview(arxiv: id, transport: fallback, secrets: store)
         try expect(data == fallback.overview && fallback.requests.count == before + 1 && fallback.limits.last == 512_000 &&
                    fallback.requests.last?.value(forHTTPHeaderField: "Authorization") == nil, "Public success bypasses MCP even when connected")
+    }
+}
+
+extension Checks {
+    @MainActor
+    static func checkDiscovery(_ expect: (Bool, String) throws -> Void) async throws {
+        let daily = Data("""
+        [{"publishedAt":"2026-02-04T15:10:07.000Z","paper":{"id":"2405.07987v1","title":"First","summary":"Abstract",
+         "authors":[{"name":"Ada"},{"name":"Bo"}],"upvotes":31}},
+         {"paper":{"id":"2405.07987","title":"Other version"}},
+         {"paper":{"id":"1706.03762"},"title":"Minimal"},
+         {"paper":{"id":"invalid","title":"Skip"}},
+         {"paper":{"id":"2201.00001"}},null]
+        """.utf8)
+        let list = try DiscoveryAPI.daily(daily)
+        try expect(list.map(\.id) == ["2405.07987", "1706.03762"] && list[0].arxivID == "2405.07987v1" &&
+                   list[0].byline == "Ada, Bo" && list[0].summary == "Abstract" && list[0].upvotes == 31 &&
+                   list[0].publishedAt != nil && list[1].byline.isEmpty, "Normalize Daily Papers with duplicate versions and missing fields")
+        let atom = Data("""
+        <feed xmlns="http://www.w3.org/2005/Atom"><title>Search</title>
+        <entry><id>http://arxiv.org/abs/hep-th/9711200v2</id><title> A
+        multiline title </title><author><name> A.   B. </name></author><author><name>C.</name></author>
+        <summary> Some &amp;
+          more </summary><published>2020-06-02T00:00:00Z</published></entry>
+        <entry><id>https://arxiv.org/abs/1706.03762</id><title>B</title></entry>
+        <entry><id>https://example.org/abs/2405.07987</id><title>C</title></entry></feed>
+        """.utf8)
+        let results = try AtomFeed.read(atom)
+        try expect(results.count == 2 && results[0].id == "hep-th/9711200" && results[0].title == "A multiline title" &&
+                   results[0].summary == "Some & more" && results[0].byline == "A. B., C." && results[0].publishedAt != nil &&
+                   results[1].byline.isEmpty && results[1].summary.isEmpty, "Parse Atom namespaces, legacy ids and irregular whitespace")
+        for bad in ["<feed><entry>", "<html/>", "<!DOCTYPE feed><feed/>"] {
+            try expect((try? AtomFeed.read(Data(bad.utf8))) == nil, "Reject invalid Atom feed")
+        }
+        let active = Paper(title: "A", byline: "", arxiv: "2405.07987", hash: "a", count: 1)
+        let archived = Paper(title: "B", byline: "", arxiv: "1706.03762", hash: "b", count: 2, archivedAt: Date())
+        try expect(Shelf(papers: [active, archived]).savedArxivIDs == Set([list[0].id]), "Match saved versions and exclude archived papers")
+
+        let store = MemoryStore()
+        let http = FixtureHTTP()
+        http.body = daily
+        http.atom = atom
+        let model = DiscoverClient(store: store, transport: http)
+        let now = Date()
+        let first = try await model.load(.hot, now: now)
+        let hit = try await model.load(.hot, now: now.addingTimeInterval(1199))
+        try expect(first.items == list && hit.cached && http.requests.count == 1 && http.limits == [1_000_000] &&
+                   http.requests[0].url?.host == "huggingface.co" && http.requests[0].timeoutInterval == 15, "Cache Daily Papers for twenty minutes")
+        let expired = try await model.load(.hot, now: now.addingTimeInterval(1200))
+        _ = try await model.load(.hot, refresh: true, now: now.addingTimeInterval(1201))
+        try expect(!expired.cached && http.requests.count == 3, "Expire or explicitly refresh the feed")
+        let search = try await model.load(.search("C++ & ML"))
+        let url = http.requests.last!.url!
+        try expect(search.items == results && url.host == "export.arxiv.org" && url.absoluteString.contains("%2B%2B") &&
+                   url.absoluteString.contains("%26") && http.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil },
+                   "Escape user query and keep public providers anonymous")
+        http.body = nil
+        http.status = 401
+        do { try await model.connect("rejected"); try expect(false, "Unexpected connection") }
+        catch AlphaXivError.unauthorized { try expect(!model.connected && store.load() == nil, "Do not save rejected credentials") }
+        http.status = 200
+        try await model.connect("sample")
+        http.result = ["structuredContent": ["papers": [["arxivId": "2405.07987v2", "title": "One"], ["id": "bad", "title": "Skip"]]]]
+        let hot = try await model.load(.hot, now: now.addingTimeInterval(1202))
+        try expect(model.connected && !hot.cached && hot.items.map(\.id) == [list[0].id] && hot.items.first?.source == .alphaXiv,
+                   "Connect and replace cached Daily Papers with structured MCP feed")
+        let rows = (10000...10017).map { ["id": "2405.\($0)", "title": "Title \($0)"] }
+        let payload = String(decoding: try JSONSerialization.data(withJSONObject: rows), as: UTF8.self)
+        http.result = ["content": [["type": "text", "text": payload]]]
+        let personal = try await model.load(.forYou)
+        try expect(personal.items.count == 15 && personal.items.first?.id == "2405.10000", "Bound JSON-encoded personalized results")
+        http.result = ["content": [["type": "text", "text": "[Paper](https://arxiv.org/abs/2405.07987v1)"]]]
+        let related = try await model.load(.search("Selected title"))
+        let body = String(decoding: http.requests.last!.httpBody!, as: UTF8.self)
+        try expect(related.items.first?.id == "2405.07987" && body.contains("discover_papers") && body.contains("Selected title"),
+                   "Parse linked MCP paper and send only the selected query")
+        http.result = ["content": [["type": "text", "text": "{bad"]]]
+        let unsupported = try await model.load(.hot, refresh: true)
+        try expect(unsupported.items.isEmpty, "Ignore unrecognized feed entries safely")
+        http.status = 429
+        let backup = try await model.load(.search("Backup"))
+        try expect(backup.items == results && backup.notice != nil && http.requests.last?.url?.host == "export.arxiv.org" &&
+                   http.requests.last?.value(forHTTPHeaderField: "Authorization") == nil, "Retry rate-limited search on arXiv without credentials")
+        try model.forget()
+        http.status = 200
+        http.body = daily
+        let reset = try await model.load(.hot)
+        try expect(!model.connected && store.load() == nil && !reset.cached && reset.items == list, "Forget key and discard personalized cache")
     }
 }

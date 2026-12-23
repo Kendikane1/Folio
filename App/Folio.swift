@@ -75,6 +75,9 @@ struct Root: View {
     @State private var management: ManagementPage?
     @State private var start = true
     @State private var incoming: URL?
+    @State private var discovering = false
+    @State private var account = false
+    @StateObject private var discovery = DiscoverClient()
     var body: some View {
         ZStack {
             Color.surface(scheme == .dark).ignoresSafeArea()
@@ -88,7 +91,8 @@ struct Root: View {
             } else if library.showingDocuments {
                 DocumentsView(choose: { files.present(documents: true) })
             } else {
-                Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management)
+                Bookshelf(adding: $adding, details: $details, scope: $scope, management: $management,
+                          discovering: $discovering, account: $account)
             }
             if library.lookupRequested {
                 Color.black.opacity(0.3).ignoresSafeArea()
@@ -139,6 +143,10 @@ struct Root: View {
                 library.add(.remote(link), start: start)
             }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $discovering) {
+            DiscoverView(client: discovery).environmentObject(library).presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $account) { AlphaXivSettingsView(client: discovery) }
         .sheet(item: $management) { page in
             ManagementView(page: page).environmentObject(library).presentationDragIndicator(.visible)
         }
@@ -160,7 +168,7 @@ struct Root: View {
             catch { library.error = error.localizedDescription }
         }
         #endif
-        .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+        .alert("Folio", isPresented: Binding(get: { !discovering && library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
         .onChange(of: library.shelf.collectionNames) { _, names in
@@ -172,6 +180,8 @@ struct Root: View {
             files.active = nil
             details = nil
             management = nil
+            discovering = false
+            account = false
             if library.busy { incoming = url } else { handle(url) }
         }
         .onChange(of: library.busy) { _, busy in
@@ -209,6 +219,8 @@ struct Bookshelf: View {
     @Binding var details: Paper?
     @Binding var scope: LibraryScope
     @Binding var management: ManagementPage?
+    @Binding var discovering: Bool
+    @Binding var account: Bool
     @State private var tab = 0
     @State private var search = ""
     @State private var searching = false
@@ -270,6 +282,7 @@ struct Bookshelf: View {
     private var header: some View {
         HStack(spacing: 6) {
             Text("Folio").font(.system(size: 43, weight: .medium, design: .serif)).tracking(-1.7)
+                .lineLimit(1).minimumScaleFactor(0.6)
             Spacer()
             if !library.shelf.active.isEmpty {
                 Button {
@@ -280,10 +293,14 @@ struct Bookshelf: View {
                     Image(systemName: searching ? "xmark" : "magnifyingglass").font(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel(searching ? "Close search" : "Search library")
             }
+            Button { discovering = true } label: {
+                Image(systemName: "safari").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Discover papers").accessibilityIdentifier("discoverButton")
             Menu {
                 Button { library.showingDocuments = true } label: { Label("Documents", systemImage: "doc.text") }
                 Button { management = .archive } label: { Label("Archive", systemImage: "archivebox") }
                 Button { management = .storage } label: { Label("Storage", systemImage: "internaldrive") }
+                Button { account = true } label: { Label("alphaXiv Account", systemImage: "person.crop.circle") }
                 if library.remembersLookup {
                     Button("Forget FxTwitter permission") { library.decideLookup(false, remember: true) }
                 }

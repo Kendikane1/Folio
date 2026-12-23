@@ -7,6 +7,26 @@ final class FolioUITests: XCTestCase {
         edge.press(forDuration: 0.08, thenDragTo: end)
     }
 
+    @MainActor func testDiscover() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FOLIO_UI_RUN"] = UUID().uuidString
+        app.launch()
+        let button = app.buttons["discoverButton"]
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 35))
+        XCTAssertEqual(button.label, "Discover papers")
+        button.tap()
+        let sheet = app.navigationBars["Discover"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Connect to browse new papers — your saved library is always offline."].waitForExistence(timeout: 8))
+        let done = sheet.buttons["Done"]
+        XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        done.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.buttons["currentPaper"].isHittable)
+    }
+
     @MainActor func testLongDocumentNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -210,7 +230,8 @@ final class FolioUITests: XCTestCase {
         let next = app.buttons["Next page"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        next.tap()
+        // Use the same short, single press for both reader controls after presentation.
+        next.press(forDuration: 0.12)
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].waitForExistence(timeout: 5))
         let textMode = app.buttons["Read as text"]
         XCTAssertTrue(textMode.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -248,7 +269,9 @@ final class FolioUITests: XCTestCase {
         app.open(URL(string: "folio-reader://resume")!)
         XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].exists)
-        app.buttons["Show PDF"].tap()
+        let original = app.buttons["Show PDF"]
+        XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        original.press(forDuration: 0.12)
         XCTAssertTrue(app.buttons["Read as text"].waitForExistence(timeout: 5))
         app.buttons["Library"].tap()
         app.buttons["Add to library"].tap()

@@ -37,6 +37,8 @@
 		30006F7AEBC7C6D6CD4418BA /* Documents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFD1B625E04B828CD8F96D3 /* Documents.swift */; };
 		966F067CC972920ECB0F10A2 /* ImageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864632C9BAE2332CFA42B7C4 /* ImageReader.swift */; };
 		34529E7030FF1EA3504C1D55 /* PhotoPost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B0B48428FDDD66B62D02AD /* PhotoPost.swift */; };
+		78535C6229594526B9E4FE63 /* DiscoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02B1EAD33914D8CBFA1FB09 /* DiscoverView.swift */; };
+		43974797F712449DB0F5B79E /* DiscoverClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E08A839152A4712989EA36F /* DiscoverClient.swift */; };
 		387D02D508F14AEFBFF00007 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210F2A37555441EBBBA842CC /* Keychain.swift */; };
 		4B3CB0C2A0D14DB5A47C0D4C /* AlphaXivClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3A5AB678646455186970ABB /* AlphaXivClient.swift */; };
 		244C0861F07BFC642CE57244 /* ImageDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */; };
@@ -116,6 +118,8 @@
 		6EFD1B625E04B828CD8F96D3 /* Documents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Documents.swift; sourceTree = "<group>"; };
 		864632C9BAE2332CFA42B7C4 /* ImageReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImageReader.swift; sourceTree = "<group>"; };
 		10B0B48428FDDD66B62D02AD /* PhotoPost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoPost.swift; sourceTree = "<group>"; };
+		E02B1EAD33914D8CBFA1FB09 /* DiscoverView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiscoverView.swift; sourceTree = "<group>"; };
+		9E08A839152A4712989EA36F /* DiscoverClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiscoverClient.swift; sourceTree = "<group>"; };
 		210F2A37555441EBBBA842CC /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		C3A5AB678646455186970ABB /* AlphaXivClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlphaXivClient.swift; sourceTree = "<group>"; };
 		C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImageDocument.swift; sourceTree = "<group>"; };
@@ -270,6 +274,8 @@
 				6EFD1B625E04B828CD8F96D3 /* Documents.swift */,
 				864632C9BAE2332CFA42B7C4 /* ImageReader.swift */,
 				10B0B48428FDDD66B62D02AD /* PhotoPost.swift */,
+				E02B1EAD33914D8CBFA1FB09 /* DiscoverView.swift */,
+				9E08A839152A4712989EA36F /* DiscoverClient.swift */,
 				210F2A37555441EBBBA842CC /* Keychain.swift */,
 				C3A5AB678646455186970ABB /* AlphaXivClient.swift */,
 				C654BC4C9BE7D99A1E8F4891 /* ImageDocument.swift */,
@@ -498,6 +504,8 @@
 				30006F7AEBC7C6D6CD4418BA /* Documents.swift in Sources */,
 				966F067CC972920ECB0F10A2 /* ImageReader.swift in Sources */,
 				34529E7030FF1EA3504C1D55 /* PhotoPost.swift in Sources */,
+				78535C6229594526B9E4FE63 /* DiscoverView.swift in Sources */,
+				43974797F712449DB0F5B79E /* DiscoverClient.swift in Sources */,
 				387D02D508F14AEFBFF00007 /* Keychain.swift in Sources */,
 				4B3CB0C2A0D14DB5A47C0D4C /* AlphaXivClient.swift in Sources */,
 				244C0861F07BFC642CE57244 /* ImageDocument.swift in Sources */,

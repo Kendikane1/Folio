@@ -1,6 +1,15 @@
 #if DEBUG && targetEnvironment(simulator) && os(iOS)
 import UIKit
 
+struct DiscoveryFixture: HTTPTransport, SecretStore {
+    func load() -> String? { nil }
+    func save(_ value: String) throws { throw AlphaXivError.keychain }
+    func delete() throws {}
+    func send(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
 extension Library {
     /// A separate temporary collection for UI tests. Never uses the real shared group.
     static func simulatorLibrary() -> Library? {

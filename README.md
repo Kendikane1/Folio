@@ -155,7 +155,17 @@ Choose the **Folio** scheme and an iPhone simulator, then press **Run**. The sim
 
 With a [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account), provisioning expires after seven days. Re-run from Xcode with the same identifiers to refresh the installation. Deleting the app can erase its library.
 
+## Discover and alphaXiv
+
+Tap the compass on the shelf to browse up to 15 papers at a time. Trending comes from Hugging Face Daily Papers. Search uses arXiv. The list is cached in memory for 20 minutes. Pull to refresh. Tap a title to preview the abstract or **Save** to queue its PDF.
+
+To connect an optional personal key, open **… → alphaXiv Account**. Create the key under **Settings → MCP/API** on alphaXiv and use **Test & Save** in Folio. Connected readers get Hot, For You and alphaXiv search. **Forget alphaXiv key** clears the local credential and cached feeds. Revoke a key on alphaXiv if needed.
+
+Share or paste an alphaXiv paper link to save the corresponding arXiv PDF. In an arXiv reader, **… → Download Overview** requests a Markdown companion for that paper. The **PDF · Text · Overview** switch appears once the overview is saved. **Remove Overview** keeps the PDF, position and highlights. Overviews may describe a different revision of a paper. Check claims against the original PDF. **Export reading notes** shares Markdown. **Copy quote & ask on alphaXiv** copies the passage and opens the paper page. You decide whether to paste the quote there.
+
 ## Privacy
+
+Discovery requests go directly to the selected provider. Search sends the query, and **Related to a paper** sends the title you choose. Connected search falls back to arXiv if the alphaXiv request fails. Folio keeps the key in this device’s iOS Keychain and sends it only to the alphaXiv API. Downloading an overview sends the paper ID to the public Markdown endpoint and can use the connected API if no readable overview is available. Saved overviews are local. Opening a saved paper and changing reading modes work offline.
 
 Folio stores imported document files and filenames, PDF copies, extracted article text and illustrations, source URLs and links, reading positions, metadata and highlights in the app’s local storage. The widget reads a small snapshot from the shared App Group. Pending files and links also pass through that group. Clear unwanted shares, particularly links containing private query parameters. Widget titles can be visible on a locked phone.
 
