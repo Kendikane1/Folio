@@ -25,6 +25,7 @@ struct Checks {
             checks += 1
         }
         try await checkOverviews(root, expect)
+        try await checkClient(expect)
         let url = root.appendingPathComponent("fixture.pdf")
         if CommandLine.arguments.contains("--network") {
             try await Intake.fetch(PaperLink("1706.03762").pdf, pdf: true).write(to: url)
@@ -1204,5 +1205,128 @@ extension Checks {
         db.archive(paper.id, now: .distantPast)
         db.expireArchive()
         try expect(!db.hasOverview(paper.id) && db.paper(paper.id) == nil, "Expire archived paper and overview together")
+    }
+}
+
+private final class MemoryStore: SecretStore {
+    private var key: String?
+    func load() -> String? { key }
+    func save(_ value: String) throws {
+        let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        key = clean.isEmpty ? nil : clean
+    }
+    func delete() throws { key = nil }
+}
+
+private final class FixtureHTTP: HTTPTransport {
+    var requests: [URLRequest] = []
+    var status = 200
+    var mime = "application/json"
+    var failure: Error?
+    var body: Data?
+    var result: [String: Any] = ["tools": [["name": "get_hot_feed"]]]
+    var overviewStatus = 404
+    var overview = Data()
+    var limits: [Int] = []
+
+    func send(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        limits.append(limit)
+        if let failure { throw failure }
+        let url = request.url!
+        func reply(_ data: Data, _ status: Int, _ mime: String) -> (Data, HTTPURLResponse) {
+            (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": mime])!)
+        }
+        if url.host == "www.alphaxiv.org" { return reply(overview, overviewStatus, "text/markdown") }
+        if let body { return reply(body, status, mime) }
+        let requestData = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        let response: [String: Any] = ["jsonrpc": "2.0", "id": requestData["id"]!, "result": result]
+        return try reply(JSONSerialization.data(withJSONObject: response), status, mime)
+    }
+}
+
+extension Checks {
+    @MainActor
+    static func checkClient(_ expect: (Bool, String) throws -> Void) async throws {
+        let store = MemoryStore()
+        try store.save("  sample\n")
+        try expect(store.load() == "sample", "Trim a device credential")
+        try store.save("replacement")
+        try expect(store.load() == "replacement", "Replace a credential")
+        try store.save(" \n")
+        try expect(store.load() == nil, "Empty input clears a credential")
+        try store.save("sample")
+        try store.delete()
+        try expect(store.load() == nil, "Forget a credential")
+
+        let http = FixtureHTTP()
+        let client = AlphaXivClient(key: "sample", transport: http)
+        let names = try await client.listTools()
+        let sent = http.requests[0]
+        try expect(names == ["get_hot_feed"] && sent.httpMethod == "POST" && sent.url?.absoluteString == "https://api.alphaxiv.org/mcp/v1" &&
+                   sent.value(forHTTPHeaderField: "Authorization") == "Bearer sample" &&
+                   sent.value(forHTTPHeaderField: "MCP-Protocol-Version") == "2025-11-25" &&
+                   sent.timeoutInterval == 20 && http.limits == [2_000_000], "Test connection via pinned JSON-RPC tools/list")
+        for host in ["http://api.alphaxiv.org", "https://api.alphaxiv.org.evil.com", "https://api.alphaxiv.org:9090",
+                     "https://www.alphaxiv.org", "https://api.alphaxiv.org@other.example"] {
+            try expect((try? client.request(to: URL(string: host + "/mcp/v1")!, body: Data())) == nil, "Reject non-pinned MCP destination")
+        }
+        let json = #"{"jsonrpc":"2.0","id":"b","result":{"tools":[]}}"#
+        let split = json.replacingOccurrences(of: #","result""#, with: ",\r\ndata: \"result\"")
+        for payload in ["data: \(json)\n\n", ": ping\r\n\r\ndata: [DONE]\r\n\r\ndata: {\"id\":\"a\"}\r\n\r\nevent: message\r\ndata: \(split)\r\n\r\n"] {
+            let response = try AlphaXivClient.decode(Data(payload.utf8), mime: "text/event-stream", id: "b")
+            try expect(response["tools"] != nil, "Decode matching SSE response across lines and frames")
+        }
+        try expect((try? AlphaXivClient.decode(Data(json.utf8), mime: "application/json", id: "a")) == nil, "Ignore responses for other requests")
+        func mapped(_ expected: AlphaXivError) async throws {
+            do {
+                _ = try await client.listTools()
+                try expect(false, "Unexpected tools/list success")
+            } catch let error as AlphaXivError { try expect(error == expected, "Map response to \(expected)") }
+        }
+        for status in [401, 403, 429] {
+            http.status = status
+            try await mapped(status == 429 ? .rateLimited : .unauthorized)
+        }
+        http.status = 200
+        http.result = ["isError": true, "tools": [["name": "get_hot_feed"]]]
+        try await mapped(.malformed)
+        http.body = Data("{".utf8)
+        try await mapped(.malformed)
+        http.body = Data(repeating: 32, count: 2_000_001)
+        try await mapped(.malformed)
+        http.failure = URLError(.timedOut)
+        try await mapped(.offline)
+        http.failure = URLError(.cancelled)
+        do {
+            _ = try await client.listTools()
+            try expect(false, "Cancellation should propagate")
+        } catch is CancellationError { try expect(true, "Keep cancellation distinct from offline") }
+
+        let fallback = FixtureHTTP()
+        let id = "2405.07987"
+        do {
+            _ = try await Intake.fetchOverview(arxiv: id, transport: fallback, secrets: store)
+            try expect(false, "Missing overview should fail")
+        } catch OverviewIssue.unavailable {
+            try expect(fallback.requests.count == 1 && fallback.requests[0].value(forHTTPHeaderField: "Authorization") == nil,
+                       "No credential or MCP request for anonymous 404")
+        }
+        try store.save("sample")
+        fallback.result = ["content": [["type": "text", "text": "## Companion"]]]
+        for status in [404, 200] {
+            fallback.overviewStatus = status
+            fallback.overview = Data("<html>".utf8)
+            let data = try await Intake.fetchOverview(arxiv: id, transport: fallback, secrets: store)
+            let request = fallback.requests.last!
+            try expect(data == Data("## Companion".utf8) && request.url?.host == "api.alphaxiv.org" &&
+                       String(decoding: request.httpBody!, as: UTF8.self).contains("get_paper_content"),
+                       "Use authenticated manual fallback for missing or invalid public Markdown")
+        }
+        fallback.overview = Data("## Public".utf8)
+        let before = fallback.requests.count
+        let data = try await Intake.fetchOverview(arxiv: id, transport: fallback, secrets: store)
+        try expect(data == fallback.overview && fallback.requests.count == before + 1 && fallback.limits.last == 512_000 &&
+                   fallback.requests.last?.value(forHTTPHeaderField: "Authorization") == nil, "Public success bypasses MCP even when connected")
     }
 }

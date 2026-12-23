@@ -210,7 +210,18 @@ extension Intake {
                                        options: .regularExpression) == nil else { throw OverviewIssue.unavailable }
     }
 
-    static func fetchOverview(arxiv: String, transport: HTTPTransport = DirectHTTP()) async throws -> Data {
+    static func fetchOverview(arxiv: String, transport: HTTPTransport = DirectHTTP(),
+                              secrets: SecretStore = KeychainSecretStore()) async throws -> Data {
+        do {
+            return try await publicOverview(arxiv: arxiv, transport: transport)
+        } catch OverviewIssue.unavailable {
+            try Task.checkCancellation()
+            guard let key = secrets.load(), !key.isEmpty else { throw OverviewIssue.unavailable }
+            return try await AlphaXivClient(key: key, transport: transport).paperContent(arxiv: arxiv)
+        }
+    }
+
+    private static func publicOverview(arxiv: String, transport: HTTPTransport) async throws -> Data {
         guard let url = AlphaXivLink.overviewMarkdownURL(arxiv) else { throw ImportIssue.invalidLink }
         let (data, http) = try await transport.send(URLRequest(url: url, timeoutInterval: 20), limit: overviewLimit)
         if http.statusCode == 404 { throw OverviewIssue.unavailable }
