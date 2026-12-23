@@ -155,10 +155,12 @@ final class FolioUITests: XCTestCase {
         app.launch()
         let options = app.buttons["Library options"]
         XCTAssertTrue(options.waitForExistence(timeout: 40))
-        options.tap()
+        XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        options.press(forDuration: 0.2)
         let documents = app.buttons["Documents"]
         XCTAssertTrue(documents.waitForExistence(timeout: 10))
-        documents.tap()
+        XCTAssertTrue(documents.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        documents.press(forDuration: 0.2)
         if !app.buttons["Import document"].waitForExistence(timeout: 4), documents.isHittable {
             documents.tap()
         }
@@ -166,7 +168,7 @@ final class FolioUITests: XCTestCase {
             let button = app.buttons[label]
             XCTAssertTrue(button.waitForExistence(timeout: 12))
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            button.press(forDuration: 0.12)
+            button.press(forDuration: 0.2)
             let browse = app.buttons["Browse"].firstMatch
             XCTAssertTrue(browse.waitForExistence(timeout: 28))
             let cancel = app.buttons["Cancel"].firstMatch
@@ -174,11 +176,11 @@ final class FolioUITests: XCTestCase {
                 XCTFail("Files did not open from " + label)
                 return
             }
-            // Dismiss the Files sheet by its navigation area. During the
-            // initial animation Cancel can share a hit target with More.
+            // Stay in the title row. The navigation bar can include Search,
+            // so a drag from the midpoint can activate the keyboard.
             let bar = app.navigationBars.firstMatch
             XCTAssertTrue(bar.waitForExistence(timeout: 5))
-            let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
             let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
             top.press(forDuration: 0.15, thenDragTo: bottom)
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 12))

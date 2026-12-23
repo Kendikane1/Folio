@@ -649,15 +649,25 @@ struct Checks {
                    runs.compactMap { $0.1?.absoluteString } == ["https://example.org/notes"] &&
                    parsed.blocks.last?.text == "Diagram", "Keep emphasis and HTTPS links, with local links and image URLs inactive")
         var request = FileRequest()
+        var dismissed: FileRequest.Session?
         for _ in 0..<2 {
             request.present(documents: true)
+            guard let session = request.active else { throw DocumentIssue.type }
             request.present(documents: false)
-            try expect(request.presented && request.types.contains(.plainText) && !request.types.contains(.pdf),
+            try expect(request.active?.id == session.id && session.types.contains(.plainText) && !session.types.contains(.pdf),
                        "Reopen Files for documents after dismissal and resist a competing PDF request")
-            request.presented = false
+            if let dismissed {
+                try expect(!request.finish(dismissed) && request.active?.id == session.id,
+                           "Ignore a late Files callback after interactive dismissal and reopening")
+            }
+            dismissed = session
+            request.active = nil
         }
         request.present(documents: false)
-        try expect(request.presented && request.types == [.pdf], "Return to the PDF picker after a document cancellation")
+        guard let pdfSession = request.active else { throw ImportIssue.invalidPDF }
+        try expect(pdfSession.types == [.pdf], "Return to the PDF picker after a document cancellation")
+        try expect(request.finish(pdfSession) && request.active == nil && !request.finish(pdfSession),
+                   "Complete each Files selection or cancellation only once")
         let docsGroup = root.appendingPathComponent("document-group")
         try FileManager.default.createDirectory(at: docsGroup, withIntermediateDirectories: true)
         let docsFolder = root.appendingPathComponent("documents")

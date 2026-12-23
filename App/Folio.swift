@@ -15,18 +15,52 @@ struct FolioApp: App {
 }
 #endif
 
-// Keep the request's file types stable while the system sheet opens and closes.
+// A new identity on each opening keeps a late delegate callback from
+// dismissing the next picker or routing its file to the previous importer.
 struct FileRequest {
-    var presented = false
-    private(set) var documents = false
-    var types: [UTType] { documents ? DocumentFormat.pickerTypes : [.pdf] }
+    struct Session: Identifiable {
+        let id = UUID()
+        let documents: Bool
+        var types: [UTType] { documents ? DocumentFormat.pickerTypes : [.pdf] }
+    }
+    var active: Session?
 
     mutating func present(documents: Bool) {
-        guard !presented else { return }
-        self.documents = documents
-        presented = true
+        guard active == nil else { return }
+        active = Session(documents: documents)
+    }
+
+    mutating func finish(_ session: Session) -> Bool {
+        guard active?.id == session.id else { return false }
+        active = nil
+        return true
     }
 }
+
+#if os(iOS)
+private struct FilesPicker: UIViewControllerRepresentable {
+    let session: FileRequest.Session
+    let complete: (URL?) -> Void
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let complete: (URL?) -> Void
+        init(_ complete: @escaping (URL?) -> Void) { self.complete = complete }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            complete(urls.first)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { complete(nil) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(complete) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: session.types)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}
+#endif
 
 struct Root: View {
     @EnvironmentObject var library: Library
@@ -111,23 +145,21 @@ struct Root: View {
         .sheet(item: $details) { paper in
             PaperInfo(paper: paper).environmentObject(library).presentationDragIndicator(.visible)
         }
-        // Keep a single picker at the root. A second importer on a child
-        // view competes with the PDF importer for presentation.
-        .fileImporter(isPresented: $files.presented, allowedContentTypes: files.types,
-                      allowsMultipleSelection: false) { result in
-            do {
-                guard let url = try result.get().first else { return }
-                if files.documents {
-                    guard DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil else { throw DocumentIssue.type }
-                    library.add(.local(url))
-                } else {
-                    scope = .all
-                    library.add(.local(url), start: start)
-                }
-            } catch { library.error = error.localizedDescription }
-        } onCancellation: {
-            files.presented = false
+        #if os(iOS)
+        .sheet(item: $files.active) { session in
+            FilesPicker(session: session) { url in
+                guard files.finish(session), let url else { return }
+                importFile(url, documents: session.documents)
+            }.presentationDragIndicator(.visible)
         }
+        #else
+        .fileImporter(isPresented: Binding(get: { files.active != nil }, set: { if !$0 { files.active = nil } }),
+                      allowedContentTypes: files.active?.types ?? [.pdf]) { [session = files.active] result in
+            guard let session else { return }
+            do { importFile(try result.get(), documents: session.documents) }
+            catch { library.error = error.localizedDescription }
+        }
+        #endif
         .alert("Folio", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
@@ -137,7 +169,7 @@ struct Root: View {
         .onOpenURL { url in
             afterDismiss = false
             adding = false
-            files.presented = false
+            files.active = nil
             details = nil
             management = nil
             if library.busy { incoming = url } else { handle(url) }
@@ -150,6 +182,18 @@ struct Root: View {
         }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now in
             if phase == .active { library.expireArchive(now: now) }
+        }
+    }
+    private func importFile(_ url: URL, documents: Bool) {
+        if documents {
+            guard DocumentFormat(rawValue: url.pathExtension.lowercased()) != nil else {
+                library.error = DocumentIssue.type.localizedDescription
+                return
+            }
+            library.add(.local(url))
+        } else {
+            scope = .all
+            library.add(.local(url), start: start)
         }
     }
     private func handle(_ url: URL) {
@@ -245,6 +289,7 @@ struct Bookshelf: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }.accessibilityLabel("Library options")
             Button { adding = true } label: {
                 Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 45, height: 45)
