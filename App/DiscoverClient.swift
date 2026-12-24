@@ -9,6 +9,11 @@ struct DiscoverPage {
     var items: [DiscoverItem]
     var notice: String?
     var cached = false
+
+    static func alphaXiv(_ papers: [DiscoverItem]) -> Self {
+        let partial = papers.contains { $0.title == "arXiv " + $0.arxivID }
+        return Self(items: papers, notice: partial ? "Some titles are unavailable. Pull to refresh." : nil)
+    }
 }
 
 extension Shelf {
@@ -70,6 +75,10 @@ final class DiscoverClient: ObservableObject {
         let page = try await DiscoveryAPI(transport: transport).fetch(feed, key: store.load())
         try Task.checkCancellation()
         guard generation == revision else { throw CancellationError() }
+        guard !page.items.isEmpty, page.notice == nil else {
+            cache[feed] = nil
+            return page
+        }
         if cache.count >= 12, let oldest = cache.min(by: { $0.value.0 < $1.value.0 }) { cache[oldest.key] = nil }
         cache[feed] = (now, page)
         return page
@@ -85,10 +94,19 @@ struct DiscoveryAPI {
         if let key {
             let client = AlphaXivClient(key: key, transport: transport)
             switch feed {
-            case .hot: return DiscoverPage(items: try await client.hotFeed())
-            case .forYou: return DiscoverPage(items: try await client.forYouFeed())
+            case .hot, .forYou:
+                let papers = try await (feed == .hot ? client.hotFeed() : client.forYouFeed())
+                if !papers.isEmpty { return .alphaXiv(papers) }
+                if feed == .forYou {
+                    return DiscoverPage(items: [], notice: "No personalized papers available. Try Hot or refresh later.")
+                }
+                notice = "No readable Hot results from alphaXiv. Showing HF Daily."
             case .search(let query):
-                do { return DiscoverPage(items: try await client.discoverPapers(query: query)) }
+                do {
+                    let papers = try await client.discoverPapers(query: query)
+                    if !papers.isEmpty { return .alphaXiv(papers) }
+                    notice = "No readable results from alphaXiv. Showing arXiv results."
+                }
                 catch is CancellationError { throw CancellationError() }
                 catch {
                     try Task.checkCancellation()
@@ -96,11 +114,12 @@ struct DiscoveryAPI {
                 }
             }
         }
+        try Task.checkCancellation()
         switch feed {
         case .forYou: throw AlphaXivError.unauthorized
         case .hot:
             let data = try await get(URL(string: "https://huggingface.co/api/daily_papers?limit=15")!)
-            return DiscoverPage(items: try Self.daily(data))
+            return DiscoverPage(items: try Self.daily(data), notice: notice)
         case .search(let query):
             var parts = URLComponents(string: "https://export.arxiv.org/api/query")!
             parts.queryItems = [URLQueryItem(name: "search_query", value: "all:" + query),
@@ -109,6 +128,17 @@ struct DiscoveryAPI {
             guard let url = parts.url else { throw ImportIssue.invalidLink }
             return DiscoverPage(items: try AtomFeed.read(await get(url)), notice: notice)
         }
+    }
+
+    func metadata(for ids: [String]) async throws -> [DiscoverItem] {
+        guard !ids.isEmpty, ids.count <= 15, ids.allSatisfy({ AlphaXivLink.canonicalID($0) != nil }) else {
+            throw ImportIssue.invalidLink
+        }
+        var parts = URLComponents(string: "https://export.arxiv.org/api/query")!
+        parts.queryItems = [URLQueryItem(name: "id_list", value: ids.joined(separator: ",")),
+                            URLQueryItem(name: "max_results", value: "15")]
+        guard let url = parts.url else { throw ImportIssue.invalidLink }
+        return try AtomFeed.read(await get(url))
     }
 
     private func get(_ url: URL) async throws -> Data {
@@ -135,7 +165,8 @@ struct DiscoveryAPI {
     }
 
     static func date(_ raw: String) -> Date? {
-        (try? Date(raw, strategy: .iso8601)) ?? (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true)))
+        if raw.count == 10 { return try? Date(raw + "T00:00:00Z", strategy: .iso8601) }
+        return (try? Date(raw, strategy: .iso8601)) ?? (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true)))
     }
 }
 

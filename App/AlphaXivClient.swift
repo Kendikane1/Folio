@@ -154,16 +154,58 @@ struct AlphaXivClient {
 
     private func feed(_ tool: String, _ arguments: Object = [:], limit: Int) async throws -> [DiscoverItem] {
         let values = try await call(tool, arguments)
-        return DiscoverItem.unique(values.flatMap { Self.items($0) }, limit: limit)
+        let rows = values.flatMap { Self.items($0) }
+        // The feed often contains only ranked IDs. Prefer a complete row from
+        // either MCP representation before doing one anonymous metadata lookup.
+        var seen = Set<String>()
+        let ranked = rows.filter { seen.insert($0.id).inserted }.prefix(max(0, min(limit, 15)))
+        var papers = Dictionary(rows.compactMap(\.paper).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let missing = ranked.filter { papers[$0.id] == nil }
+        if !missing.isEmpty {
+            try Task.checkCancellation()
+            do {
+                let records = try await DiscoveryAPI(transport: transport).metadata(for: missing.map(\.raw))
+                for record in records where papers[record.id] == nil { papers[record.id] = record }
+            } catch is CancellationError { throw CancellationError() }
+            catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+            catch { /* An arXiv outage should still leave usable paper links. */ }
+            try Task.checkCancellation()
+        }
+        return ranked.compactMap { row in
+            guard let record = papers[row.id] else {
+                return DiscoverItem(arxivID: row.raw, title: "arXiv \(row.raw)", source: .alphaXiv)
+            }
+            if record.source == .alphaXiv { return record }
+            return DiscoverItem(arxivID: row.raw, title: record.title, byline: record.byline, summary: record.summary,
+                                publishedAt: record.publishedAt, source: .alphaXiv)
+        }
     }
 
-    private static func items(_ value: Any, depth: Int = 0) -> [DiscoverItem] {
+    private struct FeedRow {
+        let raw: String
+        let id: String
+        let paper: DiscoverItem?
+
+        init?(_ value: String, title: String? = nil, byline: String = "", summary: String = "",
+              date: Date? = nil, votes: Int? = nil) {
+            let link = value.hasPrefix("/abs/") ? "https://arxiv.org" + value : value
+            guard let parsed = try? PaperLink(link), let raw = parsed.arxiv,
+                  let id = AlphaXivLink.canonicalID(raw) else { return nil }
+            self.raw = raw
+            self.id = id
+            paper = DiscoverItem(arxivID: raw, title: title ?? "", byline: byline, summary: summary,
+                                 publishedAt: date, source: .alphaXiv, upvotes: votes)
+        }
+    }
+
+    private static func items(_ value: Any, depth: Int = 0) -> [FeedRow] {
         guard depth < 5 else { return [] }
         if let rows = value as? [Any] { return rows.flatMap { items($0, depth: depth + 1) } }
         if let text = value as? String {
-            // Some servers return lists of Markdown links instead of structured rows.
+            let ranked = rankedPapers(text)
+            if !ranked.isEmpty { return ranked }
             return text.matches(of: #/\[([^\[\]\r\n]+)\]\(([^()\s]+)\)/#).compactMap { match in
-                DiscoverItem(arxivID: String(match.2), title: String(match.1), source: .alphaXiv)
+                FeedRow(String(match.2), title: String(match.1))
             }
         }
         guard let row = value as? Object else { return [] }
@@ -172,17 +214,48 @@ struct AlphaXivClient {
             let nestedItems = items(nested, depth: depth + 1)
             if !nestedItems.isEmpty { return nestedItems }
         }
-        guard let title = row["title"] as? String else { return [] }
+        let title = row["title"] as? String
         let authors = (row["authors"] as? [Any] ?? []).compactMap { ($0 as? String) ?? (($0 as? Object)?["name"] as? String) }
         let byline = row["authors"] as? String ?? authors.joined(separator: ", ")
-        let summary = row["abstract"] as? String ?? row["summary"] as? String ?? ""
-        let date = (row["publishedAt"] as? String).flatMap(DiscoveryAPI.date)
-        for name in ["arxiv_id", "arxivId", "arxivID", "universalId", "universal_id", "id", "url", "arxiv_url"] {
+        let summary = row["abstract"] as? String ?? row["summary"] as? String ?? row["snippet"] as? String ?? ""
+        let date = ((row["publishedAt"] ?? row["publication_date"]) as? String).flatMap(DiscoveryAPI.date)
+        for name in ["universal_paper_id", "universalPaperId", "arxiv_id", "arxivId", "arxivID", "universalId",
+                     "universal_id", "id", "url", "arxiv_url", "link"] {
             if let id = row[name] as? String,
-               let item = DiscoverItem(arxivID: id, title: title, byline: byline, summary: summary,
-                                       publishedAt: date, source: .alphaXiv, upvotes: row["upvotes"] as? Int) { return [item] }
+               let item = FeedRow(id, title: title, byline: byline, summary: summary, date: date, votes: row["upvotes"] as? Int) {
+                return [item]
+            }
         }
         return []
+    }
+
+    // discover_papers can return numbered text with wrapped titles and abstracts.
+    private static func rankedPapers(_ text: String) -> [FeedRow] {
+        var blocks: [String] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            if let prefix = line.prefixMatch(of: #/^\s*\d+\.\s+(?=\[ID=|\*\*)/#) {
+                blocks.append(String(line[prefix.range.upperBound...]))
+            } else if !blocks.isEmpty {
+                blocks[blocks.count - 1] += " " + line.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return blocks.compactMap { block in
+            guard let title = block.firstMatch(of: #/\*\*(.+?)\*\*/#) else { return nil }
+            if let identifier = block.prefixMatch(of: #/^\[ID=([^\]]+)\]/#) {
+                let tail = block[title.range.upperBound...]
+                let info = tail.firstMatch(of: #/Published\s+(\d{4}-\d\d-\d\d)([^:]*):\s*/#)
+                let summary = info.map { String(tail[$0.range.upperBound...]) } ?? ""
+                let org = info.flatMap { $0.2.firstMatch(of: #/\bby\s+([^·]+)/#) }
+                let byline = org.map { $0.1.trimmingCharacters(in: .whitespaces) } ?? ""
+                return FeedRow(String(identifier.1), title: String(title.1), byline: byline, summary: summary,
+                               date: info.flatMap { DiscoveryAPI.date(String($0.1)) })
+            }
+            guard let id = block.firstMatch(of: #/(?i)arxiv\s+id:\s*(\S+)/#) else { return nil }
+            let authors = block.firstMatch(of: #/Authors:\s*(.+?)(?:\s+- |$)/#)
+            let summary = block.firstMatch(of: #/Abstract:\s*(.*)/#)
+            return FeedRow(String(id.1), title: String(title.1), byline: authors.map { String($0.1) } ?? "",
+                           summary: summary.map { String($0.1) } ?? "")
+        }
     }
 
     func paperContent(arxiv: String) async throws -> Data {

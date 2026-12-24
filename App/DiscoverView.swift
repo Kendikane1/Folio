@@ -28,7 +28,7 @@ struct AlphaXivSettingsView: View {
                     }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if let issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
-                    Text("Connected search uses alphaXiv first and retries on arXiv if it fails. Related searches send only the title you choose.")
+                    Text("Folio looks up missing paper titles on arXiv. Search retries on arXiv if alphaXiv fails or returns no usable papers. Related searches send only the title you choose.")
                 }
                 if client.connected {
                     Button("Forget alphaXiv key", role: .destructive) {
@@ -229,7 +229,7 @@ struct DiscoverView: View {
             guard token == requestID, feed == requestedFeed, !Task.isCancelled else { return }
             items = page.items
             issue = page.notice
-            if phase == .active && !page.cached { library.publishDiscover(page.items, from: requestedFeed) }
+            if phase == .active && !page.cached && page.notice == nil { library.publishDiscover(page.items, from: requestedFeed) }
         } catch is CancellationError {
         } catch {
             guard token == requestID, !Task.isCancelled else { return }

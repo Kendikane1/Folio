@@ -1237,6 +1237,7 @@ private final class FixtureHTTP: HTTPTransport {
     var body: Data?
     var result: [String: Any] = ["tools": [["name": "get_hot_feed"]]]
     var atom: Data?
+    var daily: Data?
     var overviewStatus = 404
     var overview = Data()
     var limits: [Int] = []
@@ -1250,6 +1251,7 @@ private final class FixtureHTTP: HTTPTransport {
             (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": mime])!)
         }
         if url.host == "www.alphaxiv.org" { return reply(overview, overviewStatus, "text/markdown") }
+        if url.host == "huggingface.co", let daily { return reply(daily, 200, "application/json") }
         if url.host == "export.arxiv.org", let atom { return reply(atom, 200, "application/atom+xml") }
         if let body { return reply(body, status, mime) }
         let requestData = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
@@ -1433,8 +1435,57 @@ extension Checks {
         try expect(related.items.first?.id == "2405.07987" && body.contains("discover_papers") && body.contains("Selected title"),
                    "Parse linked MCP paper and send only the selected query")
         http.result = ["content": [["type": "text", "text": "{bad"]]]
+        http.daily = Data("[]".utf8)
         let unsupported = try await model.load(.hot, refresh: true)
         try expect(unsupported.items.isEmpty, "Ignore unrecognized feed entries safely")
+        http.daily = daily
+        let substitute = try await model.load(.hot)
+        try expect(!substitute.cached && substitute.items == list && substitute.notice != nil &&
+                   http.requests.last?.value(forHTTPHeaderField: "Authorization") == nil, "Recover empty Hot with labeled anonymous Daily Papers")
+        let noPersonal = try await model.load(.forYou, refresh: true)
+        try expect(noPersonal.items.isEmpty && noPersonal.notice != nil && http.requests.last?.url?.host == "api.alphaxiv.org",
+                   "Never substitute public results for personalized recommendations")
+        let fallback = try await model.load(.search("attention"))
+        try expect(fallback.items == results && fallback.notice != nil && http.requests.last?.url?.host == "export.arxiv.org" &&
+                   http.requests.last?.value(forHTTPHeaderField: "Authorization") == nil, "Retry empty connected searches anonymously on arXiv")
+
+        let ids = #"{"papers":[{"universal_paper_id":"1706.03762"},{"universal_paper_id":"hep-th/9711200v2"},{"universal_paper_id":"1706.03762v2"},{"universal_paper_id":"bad"}]}"#
+        http.result = ["content": [["type": "text", "text": ids]]]
+        let start = http.requests.count
+        let ranked = try await model.load(.hot)
+        let lookup = http.requests.last!
+        try expect(!ranked.cached && ranked.items.map(\.title) == ["B", "A multiline title"] && ranked.notice == nil &&
+                   ranked.items.allSatisfy { $0.source == .alphaXiv } && ranked.items.last?.byline == "A. B., C.",
+                   "Resolve ID-only rankings in recommendation order, deduplicating versions")
+        try expect(http.requests.count == start + 2 && lookup.url?.host == "export.arxiv.org" && http.limits.last == 1_000_000 &&
+                   lookup.value(forHTTPHeaderField: "Authorization") == nil && lookup.url?.query == "id_list=1706.03762,hep-th/9711200v2&max_results=15",
+                   "Make one anonymous metadata request for validated IDs only")
+        http.result = ["structuredContent": ["papers": [["universal_paper_id": "2405.07987v1"], ["universal_paper_id": "1706.03762"]]]]
+        let partial = try await model.load(.forYou)
+        try expect(partial.items.map(\.title) == ["arXiv 2405.07987v1", "B"] && partial.notice != nil,
+                   "Keep versioned links and successful matches when some metadata is missing")
+        http.result["content"] = [["type": "text", "text": "[First](https://arxiv.org/abs/2405.07987) [Second](https://arxiv.org/abs/1706.03762)"]]
+        let complete = try await model.load(.forYou)
+        try expect(!complete.cached && complete.items.map(\.title) == ["First", "Second"] && http.requests.last?.url?.host == "api.alphaxiv.org",
+                   "Retry partial feeds and prefer complete MCP rows before sending IDs elsewhere")
+
+        let numbered = """
+        1. [ID=1706.03762] **Attention Is All
+        You Need**. Published 2017-06-12 by Example · 12 votes: Example summary.
+        2. [ID=bad] **Ignore**
+        3. **Legacy** (2 votes)
+        - arXiv Id: 2405.07987
+        - Authors: A, B
+        - Abstract: Wrapped
+        text.
+        """
+        http.result = ["content": [["type": "text", "text": numbered]]]
+        let attention = try await model.load(.search("attention"))
+        try expect(!attention.cached && attention.items.map(\.title) == ["Attention Is All You Need", "Legacy"] &&
+                   attention.items.map(\.byline) == ["Example", "A, B"] && attention.items.map(\.summary) == ["Example summary.", "Wrapped text."] &&
+                   attention.items.first?.publishedAt != nil && http.requests.last?.url?.host == "api.alphaxiv.org",
+                   "Read numbered and multiline discover_papers text without caching the earlier fallback")
+        http.daily = nil
         http.status = 429
         let backup = try await model.load(.search("Backup"))
         try expect(backup.items == results && backup.notice != nil && http.requests.last?.url?.host == "export.arxiv.org" &&
