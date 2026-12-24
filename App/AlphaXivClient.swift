@@ -162,22 +162,21 @@ struct AlphaXivClient {
         if let rows = value as? [Any] { return rows.flatMap { items($0, depth: depth + 1) } }
         if let text = value as? String {
             // Some servers return lists of Markdown links instead of structured rows.
-            return text.split(whereSeparator: \.isNewline).compactMap { line in
-                guard let start = line.firstIndex(of: "["), let split = line.range(of: "]("),
-                      start < split.lowerBound, let end = line[split.upperBound...].firstIndex(of: ")") else { return nil }
-                return DiscoverItem(arxivID: String(line[split.upperBound..<end]),
-                                    title: String(line[line.index(after: start)..<split.lowerBound]), source: .alphaXiv)
+            return text.matches(of: #/\[([^\[\]\r\n]+)\]\(([^()\s]+)\)/#).compactMap { match in
+                DiscoverItem(arxivID: String(match.2), title: String(match.1), source: .alphaXiv)
             }
         }
         guard let row = value as? Object else { return [] }
         for name in ["papers", "results", "data", "items", "feed", "paper"] {
-            if let nested = row[name] { return items(nested, depth: depth + 1) }
+            guard let nested = row[name] else { continue }
+            let nestedItems = items(nested, depth: depth + 1)
+            if !nestedItems.isEmpty { return nestedItems }
         }
         guard let title = row["title"] as? String else { return [] }
         let authors = (row["authors"] as? [Any] ?? []).compactMap { ($0 as? String) ?? (($0 as? Object)?["name"] as? String) }
         let byline = row["authors"] as? String ?? authors.joined(separator: ", ")
         let summary = row["abstract"] as? String ?? row["summary"] as? String ?? ""
-        let date = (row["publishedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+        let date = (row["publishedAt"] as? String).flatMap(DiscoveryAPI.date)
         for name in ["arxiv_id", "arxivId", "arxivID", "universalId", "universal_id", "id", "url", "arxiv_url"] {
             if let id = row[name] as? String,
                let item = DiscoverItem(arxivID: id, title: title, byline: byline, summary: summary,

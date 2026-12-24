@@ -224,11 +224,12 @@ struct DiscoverView: View {
         loading = true
         defer { if token == requestID { loading = false } }
         do {
-            let page = try await client.load(feed, refresh: refresh)
-            guard token == requestID, !Task.isCancelled else { return }
+            let requestedFeed = feed
+            let page = try await client.load(requestedFeed, refresh: refresh)
+            guard token == requestID, feed == requestedFeed, !Task.isCancelled else { return }
             items = page.items
             issue = page.notice
-            if phase == .active && !page.cached { library.publishDiscover(page.items) }
+            if phase == .active && !page.cached { library.publishDiscover(page.items, from: requestedFeed) }
         } catch is CancellationError {
         } catch {
             guard token == requestID, !Task.isCancelled else { return }

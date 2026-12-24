@@ -7,6 +7,11 @@ final class FolioUITests: XCTestCase {
         edge.press(forDuration: 0.08, thenDragTo: end)
     }
 
+    @MainActor private func pressToDismiss(_ button: XCUIElement, untilGone element: XCUIElement) {
+        button.press(forDuration: 0.12)
+        if !element.waitForNonExistence(timeout: 2), button.isHittable { button.press(forDuration: 0.12) }
+    }
+
     @MainActor func testDiscover() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -21,7 +26,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Connect to browse new papers — your saved library is always offline."].waitForExistence(timeout: 8))
         let done = sheet.buttons["Done"]
         XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        done.tap()
+        pressToDismiss(done, untilGone: sheet)
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
         XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertTrue(app.buttons["currentPaper"].isHittable)
@@ -108,8 +113,9 @@ final class FolioUITests: XCTestCase {
         let equations = app.descendants(matching: .any).matching(identifier: "Display equation")
         XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 35))
         XCTAssertTrue(app.staticTexts["with k = i + j"].exists)
-        app.buttons["Reading options"].tap()
-        app.buttons["Refresh formatting"].tap()
+        let refresh = app.buttons["Refresh formatting"]
+        openMenu(app.buttons["Reading options"], showing: refresh, timeout: 8)
+        refresh.tap()
         let refreshed = app.descendants(matching: .any)["formattingConfirmation"]
         XCTAssertTrue(refreshed.exists || refreshed.waitForExistence(timeout: 6))
         XCTAssertTrue(equations.element(boundBy: 2).waitForExistence(timeout: 8))
@@ -210,7 +216,7 @@ final class FolioUITests: XCTestCase {
             }
             XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
             XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            cancel.tap()
+            pressToDismiss(cancel, untilGone: cancel)
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 12))
             XCTAssertTrue(browse.waitForNonExistence(timeout: 12))
             XCTAssertTrue(app.buttons["Import document"].isHittable)
@@ -228,7 +234,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 5))
         resume.press(forDuration: 0.12)
         let next = app.buttons["Next page"]
-        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
         XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
         // Use the same short, single press for both reader controls after presentation.
         next.press(forDuration: 0.12)

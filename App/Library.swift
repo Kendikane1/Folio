@@ -97,7 +97,8 @@ final class Library: ObservableObject {
     @Published private(set) var discoverRequest = 0
     @Published var discoverPick: DiscoverItem?
 
-    func publishDiscover(_ items: [DiscoverItem]) {
+    func publishDiscover(_ items: [DiscoverItem], from feed: DiscoverFeed = .hot) {
+        guard !items.isEmpty, feed == .hot || feed == .forYou else { return }
         let picks = items.prefix(3).map {
             DiscoverPick(id: $0.id, arxivID: $0.arxivID, title: $0.title, byline: $0.byline, source: $0.source.rawValue)
         }

@@ -1150,6 +1150,15 @@ extension Checks {
                 try expect(paper.arxiv == id && paper.pdf.absoluteString == "https://arxiv.org/pdf/\(id)", "Import alphaXiv \(path)")
             }
         }
+        for path in ["PDF/math.GT/0309136v1.PDF", "OverView/math.GT/0309136v1.Md", "ABS/math.GT/0309136v1"] {
+            let paper = try PaperLink("https://www.alphaxiv.org/" + path)
+            try expect(paper.arxiv == "math.GT/0309136v1", "Ignore route and extension case while preserving the ID in \(path)")
+        }
+        for host in ["docs.alphaxiv.org", "blog.alphaxiv.org"] {
+            let url = "https://\(host)/abs/2405.07987"
+            let article = try PaperLink(url)
+            try expect(article.arxiv == nil && article.pdf.absoluteString == url, "Keep \(host) links as web articles")
+        }
         for host in ["https://alphaxiv.org.evil.com", "https://evil-alphaxiv.org", "https://alphaxiv.com",
                      "http://alphaxiv.org", "https://alphaxiv.org@other.org", "https://alphaxiv.org:8042"] {
             try expect((try? PaperLink(host + "/abs/2405.07987")) == nil, "Reject \(host)")
@@ -1398,6 +1407,21 @@ extension Checks {
         let hot = try await model.load(.hot, now: now.addingTimeInterval(1202))
         try expect(model.connected && !hot.cached && hot.items.map(\.id) == [list[0].id] && hot.items.first?.source == .alphaXiv,
                    "Connect and replace cached Daily Papers with structured MCP feed")
+        let client = AlphaXivClient(key: "sample", transport: http)
+        let papers: [[String: Any]] = [
+            ["id": "2405.07987", "title": "First", "results": "Plain text", "publishedAt": "2026-12-23T12:34:56.789Z"],
+            ["id": "1706.03762", "title": "Second", "data": ["score": 4]]
+        ]
+        http.result = ["structuredContent": ["papers": [], "results": papers]]
+        let recovered = try await client.hotFeed()
+        try expect(recovered.map(\.id) == ["2405.07987", "1706.03762"], "Skip empty wrappers and retain rows with results or data metadata")
+        let seconds = recovered.first?.publishedAt?.timeIntervalSince1970 ?? 0
+        try expect(abs(seconds.truncatingRemainder(dividingBy: 1) - 0.789) < 0.001, "Preserve fractional seconds in MCP dates")
+        let markdown = "[First (2026)](https://arxiv.org/abs/2405.07987) [Skip](https://example.org) " +
+            "[Second](https://alphaxiv.org/abs/1706.03762)\n[Third](https://arxiv.org/abs/hep-th/9711200)"
+        http.result = ["content": [["type": "text", "text": markdown]]]
+        let links = try await client.hotFeed()
+        try expect(links.map(\.title) == ["First (2026)", "Second", "Third"], "Read all valid paper links in order across Markdown lines")
         let rows = (10000...10017).map { ["id": "2405.\($0)", "title": "Title \($0)"] }
         let payload = String(decoding: try JSONSerialization.data(withJSONObject: rows), as: UTF8.self)
         http.result = ["content": [["type": "text", "text": payload]]]
@@ -1469,15 +1493,29 @@ extension Checks {
         let paper = Paper(title: "Reading", byline: "", hash: "test", count: 2)
         _ = try db.store((paper, Data("reading".utf8)))
         let items = many.compactMap { DiscoverItem(arxivID: $0.id, title: $0.title, byline: $0.byline, source: .arxiv) }
-        db.publishDiscover(items)
+        db.publishDiscover([items[1]], from: .forYou)
+        try expect(Bridge.discoverSnapshot(at: group)?.picks == [picks[1]], "For You can populate Research picks")
+        db.publishDiscover(items, from: .hot)
+        let curated = try Data(contentsOf: discover)
+        db.publishDiscover([items[1]], from: .search("ad hoc"))
+        try expect((try? Data(contentsOf: discover)) == curated, "Keep curated picks unchanged after a search")
+        for feed in [DiscoverFeed.hot, .forYou, .search("no results")] {
+            db.publishDiscover([], from: feed)
+            try expect((try? Data(contentsOf: discover)) == curated, "Keep curated picks unchanged after empty \(feed)")
+        }
+        try expect(Bridge.widgetRoute(Bridge.discoverURL)?.opensDiscover == true &&
+                   Bridge.widgetRoute(legacy)?.opensDiscover == true && Bridge.widgetRoute(Bridge.resumeURL)?.opensDiscover == false,
+                   "Keep the Discover sheet open only for Discover routes")
         db.handleWidget(Bridge.discoverURL(for: picks[1].id)!)
         try expect(Bridge.discoverSnapshot(at: group)?.picks == picks && db.discoverPick?.id == picks[1].id &&
                    db.discoverRequest == 1 && db.reader == nil && db.resumeRequest == 0, "Focus a pick without opening or changing a saved paper")
+        db.handleWidget(Bridge.discoverURL(for: picks[2].id)!)
+        try expect(db.discoverPick?.id == picks[2].id && db.discoverRequest == 2, "A second widget link focuses the new pick")
         db.handleWidget(Bridge.resumeURL)
-        try expect(db.reader?.id == paper.id && db.resumeRequest == 1 && db.discoverRequest == 1, "Resume still opens the current paper")
+        try expect(db.reader?.id == paper.id && db.resumeRequest == 1 && db.discoverRequest == 2, "Resume still opens the current paper")
         db.clearDiscover()
         db.handleWidget(legacy)
-        try expect(db.discoverRequest == 2 && db.discoverPick == nil && Bridge.discoverSnapshot(at: group) == nil &&
+        try expect(db.discoverRequest == 3 && db.discoverPick == nil && Bridge.discoverSnapshot(at: group) == nil &&
                    Bridge.snapshot(at: group)?.id == paper.id, "Stale picks open Discover after logout without affecting resume")
     }
 }

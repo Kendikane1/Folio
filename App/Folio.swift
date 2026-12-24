@@ -183,7 +183,8 @@ struct Root: View {
             files.active = nil
             details = nil
             management = nil
-            discovering = false
+            // Dismissing an open Discover sheet would clear the incoming pick on dismissal.
+            if Bridge.widgetRoute(url)?.opensDiscover != true { discovering = false }
             account = false
             if library.busy { incoming = url } else { handle(url) }
         }

@@ -106,12 +106,12 @@ struct PaperLink: Equatable {
             if ["alphaxiv.org", "www.alphaxiv.org"].contains(host) {
                 guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443 else { throw ImportIssue.invalidLink }
                 var path = url.pathComponents.dropFirst()
-                let route = path.first
+                let route = path.first?.lowercased()
                 if ["abs", "pdf", "overview"].contains(route ?? "") { path = path.dropFirst() }
                 candidate = path.joined(separator: "/")
-                if route == "pdf", candidate.hasSuffix(".pdf") { candidate.removeLast(4) }
-                if route == "overview", candidate.hasSuffix(".md") { candidate.removeLast(3) }
-            } else if host.contains("alphaxiv") {
+                if route == "pdf", candidate.lowercased().hasSuffix(".pdf") { candidate.removeLast(4) }
+                if route == "overview", candidate.lowercased().hasSuffix(".md") { candidate.removeLast(3) }
+            } else if host.contains("alphaxiv") && !host.hasSuffix(".alphaxiv.org") {
                 throw ImportIssue.invalidLink
             } else if ["arxiv.org","www.arxiv.org","export.arxiv.org"].contains(host) {
                 let path = url.pathComponents.dropFirst()
@@ -288,6 +288,11 @@ extension Bridge {
 
     enum WidgetRoute: Equatable {
         case resume, discover(String?)
+
+        var opensDiscover: Bool {
+            if case .discover = self { return true }
+            return false
+        }
     }
 
     static func widgetRoute(_ url: URL) -> WidgetRoute? {
