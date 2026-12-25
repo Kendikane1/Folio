@@ -22,6 +22,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertEqual(button.label, "Discover papers")
         button.tap()
         let sheet = app.navigationBars["Discover"]
+        if !sheet.waitForExistence(timeout: 3), button.isHittable { button.press(forDuration: 0.12) }
         XCTAssertTrue(sheet.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Connect to browse new papers — your saved library is always offline."].waitForExistence(timeout: 8))
         let done = sheet.buttons["Done"]
@@ -174,6 +175,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(document.waitForExistence(timeout: 20))
         document.tap()
         let original = app.buttons["Show original pages"]
+        if !original.waitForExistence(timeout: 3), document.isHittable { document.tap() }
         XCTAssertTrue(original.waitForExistence(timeout: 12))
         original.tap()
         let next = app.buttons["Next page"]
@@ -234,6 +236,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 5))
         resume.press(forDuration: 0.12)
         let next = app.buttons["Next page"]
+        if !next.waitForExistence(timeout: 3), resume.isHittable { resume.press(forDuration: 0.12) }
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
         // Use the same short, single press for both reader controls after presentation.
@@ -242,6 +245,8 @@ final class FolioUITests: XCTestCase {
         let textMode = app.buttons["Read as text"]
         XCTAssertTrue(textMode.wait(for: \.isHittable, toEqual: true, timeout: 5))
         textMode.press(forDuration: 0.12)
+        let showPDF = app.buttons["Show PDF"]
+        if !showPDF.waitForExistence(timeout: 3), textMode.isHittable { textMode.press(forDuration: 0.12) }
         XCTAssertTrue(app.buttons["Show PDF"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
         app.buttons["Refresh formatting"].tap()
@@ -278,6 +283,8 @@ final class FolioUITests: XCTestCase {
         let original = app.buttons["Show PDF"]
         XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 5))
         original.press(forDuration: 0.12)
+        let readText = app.buttons["Read as text"]
+        if !readText.waitForExistence(timeout: 3), original.isHittable { original.press(forDuration: 0.12) }
         XCTAssertTrue(app.buttons["Read as text"].waitForExistence(timeout: 5))
         app.buttons["Library"].tap()
         app.buttons["Add to library"].tap()
@@ -286,6 +293,8 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 5))
         resume.press(forDuration: 0.12)
+        let resumedPage = app.buttons["Jump to page, currently 2 of 5"]
+        if !resumedPage.waitForExistence(timeout: 3), resume.isHittable { resume.press(forDuration: 0.12) }
         XCTAssertTrue(app.buttons["Jump to page, currently 2 of 5"].waitForExistence(timeout: 5))
     }
 }

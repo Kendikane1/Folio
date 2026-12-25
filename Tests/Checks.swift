@@ -1458,8 +1458,12 @@ extension Checks {
                    ranked.items.allSatisfy { $0.source == .alphaXiv } && ranked.items.last?.byline == "A. B., C.",
                    "Resolve ID-only rankings in recommendation order, deduplicating versions")
         try expect(http.requests.count == start + 2 && lookup.url?.host == "export.arxiv.org" && http.limits.last == 1_000_000 &&
-                   lookup.value(forHTTPHeaderField: "Authorization") == nil && lookup.url?.query == "id_list=1706.03762,hep-th/9711200v2&max_results=15",
+                   lookup.value(forHTTPHeaderField: "Authorization") == nil && lookup.url?.query == "id_list=1706.03762,hep-th/9711200&max_results=15",
                    "Make one anonymous metadata request for validated IDs only")
+        try expect(ranked.items.last?.arxivID == "hep-th/9711200v2", "Keep the requested paper version after a canonical lookup")
+        _ = try await DiscoveryAPI(transport: http).metadata(for: ["1706.03762v3", "hep-th/9711200v2"])
+        try expect(http.requests.last?.url?.query == "id_list=1706.03762,hep-th/9711200&max_results=15",
+                   "Canonicalize modern and legacy IDs at the metadata request boundary")
         http.result = ["structuredContent": ["papers": [["universal_paper_id": "2405.07987v1"], ["universal_paper_id": "1706.03762"]]]]
         let partial = try await model.load(.forYou)
         try expect(partial.items.map(\.title) == ["arXiv 2405.07987v1", "B"] && partial.notice != nil,
@@ -1485,6 +1489,37 @@ extension Checks {
                    attention.items.map(\.byline) == ["Example", "A, B"] && attention.items.map(\.summary) == ["Example summary.", "Wrapped text."] &&
                    attention.items.first?.publishedAt != nil && http.requests.last?.url?.host == "api.alphaxiv.org",
                    "Read numbered and multiline discover_papers text without caching the earlier fallback")
+        http.result = ["structuredContent": ["papers": [["link": "/overview/1706.03762v3.md"], ["link": "/pdf/hep-th/9711200v2.pdf"]]]]
+        let relative = try await client.hotFeed()
+        try expect(relative.map(\.arxivID) == ["1706.03762v3", "hep-th/9711200v2"] && relative.map(\.title) == ["B", "A multiline title"],
+                   "Resolve relative overview and PDF links with versions")
+        http.result = ["content": [["type": "text", "text": #"{"papers":["1706.03762","hep-th/9711200","invalid","1706.03762v2"]}"#]]]
+        let bare = try await client.forYouFeed()
+        try expect(bare.map(\.title) == ["B", "A multiline title"] && bare.allSatisfy { $0.source == .alphaXiv },
+                   "Resolve bare string ID arrays without duplicates or invalid IDs")
+
+        let mixed = """
+        [First](/overview/2405.07987)
+        2. [ID=1706.03762] **Second**. Published 2017-06-12 by A: Wrapped
+        summary.
+        3. [Third](/pdf/hep-th/9711200.pdf) [Duplicate](/abs/1706.03762v2)
+        4. [ID=1512.03385] **Fourth**
+        """
+        http.result = ["content": [["type": "text", "text": mixed]]]
+        let ordered = try await client.discoverPapers(query: "mixed")
+        try expect(ordered.map(\.title) == ["First", "Second", "Third", "Fourth"] && ordered[1].summary == "Wrapped summary.",
+                   "Keep interleaved numbered and Markdown papers in order without leaking links into summaries")
+        let legacy = "1. **Legacy**\r\n\r\n- arXiv Id: `hep-th/9711200v2`,\r\n- Authors: A\r\n2. **Modern**\r\n- arXiv Id: 1706.03762."
+        http.result = ["content": [["type": "text", "text": legacy]]]
+        let cleaned = try await client.discoverPapers(query: "legacy")
+        try expect(cleaned.map(\.arxivID) == ["hep-th/9711200v2", "1706.03762"] && cleaned.first?.byline == "A",
+                   "Read backticked and punctuated IDs with bullet metadata after a blank line")
+        for newline in ["\n", "\r\n", "\r"] {
+            let footer = ["1. [ID=1706.03762] **Paper**. Published 2017-06-12 by A: Clean", "summary.", "", "Showing top 1 result."].joined(separator: newline)
+            http.result = ["content": [["type": "text", "text": footer]]]
+            let isolated = try await client.discoverPapers(query: "footer")
+            try expect(isolated.first?.summary == "Clean summary.", "Exclude the feed footer after a blank line with \(newline.debugDescription)")
+        }
         http.daily = nil
         http.status = 429
         let backup = try await model.load(.search("Backup"))

@@ -131,11 +131,12 @@ struct DiscoveryAPI {
     }
 
     func metadata(for ids: [String]) async throws -> [DiscoverItem] {
-        guard !ids.isEmpty, ids.count <= 15, ids.allSatisfy({ AlphaXivLink.canonicalID($0) != nil }) else {
+        let canonical = ids.compactMap(AlphaXivLink.canonicalID)
+        guard !ids.isEmpty, canonical.count == ids.count, canonical.count <= 15 else {
             throw ImportIssue.invalidLink
         }
         var parts = URLComponents(string: "https://export.arxiv.org/api/query")!
-        parts.queryItems = [URLQueryItem(name: "id_list", value: ids.joined(separator: ",")),
+        parts.queryItems = [URLQueryItem(name: "id_list", value: canonical.joined(separator: ",")),
                             URLQueryItem(name: "max_results", value: "15")]
         guard let url = parts.url else { throw ImportIssue.invalidLink }
         return try AtomFeed.read(await get(url))

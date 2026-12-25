@@ -1,5 +1,8 @@
 import SwiftUI
 import PDFKit
+#if os(iOS)
+import UIKit
+#endif
 
 struct Reader: View {
     let paper: Paper
@@ -392,27 +395,126 @@ private struct ReaderBackGesture: ViewModifier {
     let enabled: Bool
     let leave: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var offset: CGFloat = 0
-
-    private func accepts(_ drag: DragGesture.Value) -> Bool {
-        enabled && drag.startLocation.x <= 24 && drag.translation.width > 1.6 * abs(drag.translation.height)
-    }
+    @State private var offset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content.offset(x: reduceMotion ? 0 : min(90, offset * 0.52))
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 14, coordinateSpace: .global)
-                    .updating($offset) { drag, state, _ in
-                        if accepts(drag) { state = drag.translation.width }
-                    }
-                    .onEnded { drag in
-                        guard accepts(drag) else { return }
-                        if drag.translation.width >= 72 ||
-                            (drag.translation.width >= 36 && drag.predictedEndTranslation.width >= 125) {
-                            leave()
-                        }
-                    }
-            )
+            .background {
+                EdgeBackHost(enabled: enabled, offset: $offset, leave: leave)
+                    .frame(width: 0, height: 0)
+            }
+    }
+}
+
+// Listen on the hosting view so the invisible anchor never covers reader controls.
+private struct EdgeBackHost: UIViewRepresentable {
+    let enabled: Bool
+    @Binding var offset: CGFloat
+    let leave: () -> Void
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        view.host = self
+        view.pan.isEnabled = enabled
+        view.edgeBand.isEnabled = enabled
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: ()) {
+        view.detach()
+        view.host = nil
+    }
+
+    final class AnchorView: UIView, UIGestureRecognizerDelegate {
+        var host: EdgeBackHost?
+        private weak var hostController: UIViewController?
+        lazy var pan: UIScreenEdgePanGestureRecognizer = {
+            let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            gesture.edges = .left
+            gesture.delegate = self
+            return gesture
+        }()
+
+        // UIKit's bezel zone can be narrower than the reader's 24-point edge.
+        // The fallback handles touches in that band only if the system edge pan fails.
+        lazy var edgeBand: UIPanGestureRecognizer = {
+            let gesture = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            gesture.maximumNumberOfTouches = 1
+            gesture.delegate = self
+            gesture.require(toFail: pan)
+            return gesture
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { detach() } else { attachIfNeeded() }
+        }
+
+        func attachIfNeeded() {
+            guard window != nil, host != nil else { return }
+            var responder = next
+            while let current = responder {
+                if let controller = current as? UIViewController {
+                    guard pan.view !== controller.view else { return }
+                    detach()
+                    hostController = controller
+                    controller.view.addGestureRecognizer(pan)
+                    controller.view.addGestureRecognizer(edgeBand)
+                    return
+                }
+                responder = current.next
+            }
+        }
+
+        func detach() {
+            edgeBand.view?.removeGestureRecognizer(edgeBand)
+            pan.view?.removeGestureRecognizer(pan)
+            hostController = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            gestureRecognizer !== edgeBand || touch.location(in: window).x <= 24
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            // A finger held briefly at the edge can have zero initial velocity.
+            host?.enabled == true && hostController?.presentedViewController == nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === pan && otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === edgeBand && otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        @objc private func handle(_ pan: UIPanGestureRecognizer) {
+            guard let host else { return }
+            let translation = pan.translation(in: pan.view)
+            let tx = translation.x
+            let horizontal = tx > 1.4 * abs(translation.y)
+            switch pan.state {
+            case .changed:
+                host.offset = horizontal ? tx : 0
+            case .ended:
+                host.offset = 0
+                guard host.enabled, horizontal, hostController?.presentedViewController == nil else { return }
+                let vx = pan.velocity(in: pan.view).x
+                if tx >= 72 || (tx >= 36 && vx >= 260) { host.leave() }
+            case .cancelled, .failed:
+                host.offset = 0
+            default:
+                break
+            }
+        }
     }
 }
 #endif
